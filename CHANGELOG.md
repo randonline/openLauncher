@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Configurable AI Assistant Search**: Added an **Assistant search** option alongside web search in Search, with a selectable provider (**Gemini**, **ChatGPT**, **Perplexity**, **Claude**, **Duck.ai**, **Mistral**) under Settings -> Navigation & Search (included in backups). Gemini sends the query via the Gemini app share intent when installed and falls back to Google AI Mode in the browser.
 - **Unified Assistant Provider Picker**: The Home assistant bar, voice button long-press, and **Assistant app** setting now show the curated AI providers (**Gemini**, **ChatGPT**, **Perplexity**, **Claude**, **Duck.ai**, **Mistral**), launching the official app when installed or the web app otherwise, with a **Custom app** fallback to pick any installed app.
 - **Quick Timer & Alarm in Search**: Type durations (such as `5m`, `90s`, `1h30m`, `10m pasta`) or times (such as `7:30`, `14:00`, `7:30 palestra`, `8:15 pm gym`) directly in Search to start a timer or set an alarm instantly via standard `AlarmClock` intents with `EXTRA_SKIP_UI = true`.
+- **Quick Chips Position, Shape & Alignment** (#57): Added configurable **Position** (**Top**, **Above favorites**, **Bottom**), **Shape** (**Square**, **Rounded**, **Pill**), and **Alignment** (**Start**, **Center**) options inside the Quick chips editor (accessible from Settings or by long-pressing any chip, included in backups).
 
 ---
 
