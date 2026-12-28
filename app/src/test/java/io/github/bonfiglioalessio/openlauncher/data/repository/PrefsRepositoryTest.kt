@@ -570,6 +570,7 @@ class PrefsRepositoryTest {
             repo.setTextSizeScale(120)
             repo.setAppFont(AppFontPreset.MONO.id)
             repo.setThemeMode(ThemeMode.LIGHT)
+            repo.setDynamicColor(true)
             repo.setWallpaperDimPercent(35)
             repo.setHomeWidgets(
                 listOf(
@@ -583,11 +584,14 @@ class PrefsRepositoryTest {
                     fontScale = 1.2f,
                     appFontPreset = AppFontPreset.MONO,
                     themeMode = ThemeMode.LIGHT,
+                    dynamicColor = true,
                     wallpaperDimPercent = 35,
                     homeWidgetCount = 2,
                 ),
                 repo.rootUiPrefs.first(),
             )
+            assertTrue(repo.homePrefs.first().dynamicColor)
+            assertTrue(repo.dynamicColor.first())
         }
 
     @Test

@@ -60,6 +60,7 @@ import io.github.bonfiglioalessio.openlauncher.ui.theme.LocalOverlayText
 import io.github.bonfiglioalessio.openlauncher.ui.theme.LocalSheetColors
 import io.github.bonfiglioalessio.openlauncher.ui.theme.OverlayTextColors
 import io.github.bonfiglioalessio.openlauncher.ui.theme.WallpaperOverlayText
+import io.github.bonfiglioalessio.openlauncher.ui.theme.supportsDynamicColor
 import io.github.bonfiglioalessio.openlauncher.util.BottomBarMode
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
@@ -117,6 +118,7 @@ internal fun AppearanceSettingsContent(
     selectedClockFormat: ClockFormat,
     selectedAppFontLabel: String,
     onOpenThemeDialog: () -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
     onOpenIconPackDialog: () -> Unit,
     onOpenClockDialog: () -> Unit,
     onOpenAppFontDialog: () -> Unit,
@@ -124,6 +126,9 @@ internal fun AppearanceSettingsContent(
     onSeparateTextSizesChange: (Boolean) -> Unit,
     onHomeTextSpChangeFinished: (Int) -> Unit,
     onDrawerTextSpChangeFinished: (Int) -> Unit,
+    onOpenWallpaperPicker: () -> Unit,
+    onOpenLockScreenSettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onWallpaperDimChangeFinished: (Int) -> Unit,
     onHideStatusBarChange: (Boolean) -> Unit,
     onHideNavBarChange: (Boolean) -> Unit,
@@ -147,6 +152,14 @@ internal fun AppearanceSettingsContent(
         subtitle = themeModeLabel(themeMode),
         onClick = onOpenThemeDialog,
     )
+    if (supportsDynamicColor()) {
+        SettingsToggle(
+            title = stringResource(R.string.settings_dynamic_color),
+            subtitle = stringResource(R.string.settings_dynamic_color_desc),
+            checked = homePrefs.dynamicColor,
+            onCheckedChange = onDynamicColorChange,
+        )
+    }
     SettingsAction(
         title = stringResource(R.string.settings_icon_pack),
         subtitle = selectedPackLabel,
@@ -203,6 +216,11 @@ internal fun AppearanceSettingsContent(
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
     SectionHeader(stringResource(R.string.settings_subsection_screen))
+    SettingsAction(
+        title = stringResource(R.string.settings_wallpaper),
+        subtitle = stringResource(R.string.settings_wallpaper_desc),
+        onClick = onOpenWallpaperPicker,
+    )
     val dimRounded = wallpaperDimSlider.roundToInt()
     SettingsSliderRow(
         title = stringResource(R.string.settings_wallpaper_dim),
@@ -225,6 +243,19 @@ internal fun AppearanceSettingsContent(
         subtitle = stringResource(R.string.settings_hide_nav_bar_desc),
         checked = homePrefs.hideNavBar,
         onCheckedChange = onHideNavBarChange,
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+    SectionHeader(stringResource(R.string.settings_subsection_system_settings))
+    SettingsAction(
+        title = stringResource(R.string.settings_lock_screen),
+        subtitle = stringResource(R.string.settings_opens_system_settings),
+        onClick = onOpenLockScreenSettings,
+    )
+    SettingsAction(
+        title = stringResource(R.string.settings_system_notifications),
+        subtitle = stringResource(R.string.settings_opens_system_settings),
+        onClick = onOpenNotificationSettings,
     )
 }
 
