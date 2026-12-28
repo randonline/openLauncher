@@ -889,3 +889,33 @@ internal fun SupportOpenLauncherSheet(
         }
     }
 }
+
+@Composable
+internal fun HeaderSayingsCyclePickerSheet(
+    selectedCycle: io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle,
+    onSelect: (io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    NiagaraBottomSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_header_sayings_cycle),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = SheetInk,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.entries.forEach { cycle ->
+                PickerOptionRow(
+                    title = headerSayingsCycleLabel(cycle),
+                    selected = selectedCycle == cycle,
+                    onClick = { onSelect(cycle) },
+                )
+            }
+        }
+    }
+}

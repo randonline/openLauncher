@@ -48,6 +48,8 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.DEFAULT_CLOCK_POSITION_PERCENT
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.normalizeHeaderSayings
 import io.github.bonfiglioalessio.openlauncher.util.HomeSwipeAction
 import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.MAX_CLOCK_POSITION_PERCENT
@@ -89,6 +91,10 @@ data class HomePrefs(
     val showMediaWidget: Boolean = true,
     /** Style of the built-in media card: the compact pill ([MediaWidgetStyle.DEFAULT]) or the expanded card. */
     val mediaWidgetStyle: String = MediaWidgetStyle.DEFAULT.id,
+    /** Newline-separated sayings shown after the battery in the Home header; empty hides them. */
+    val headerSayings: String = "",
+    /** [HeaderSayingsCycle] id for how the header saying changes. */
+    val headerSayingsCycle: String = HeaderSayingsCycle.ON_UNLOCK.id,
     val iconPackPackage: String? = null,
     val clockFontPreset: String = ClockFontPreset.JOSEFIN_SANS.id,
     val clockFontWeight: String = ClockFontWeight.BOLD.id,
@@ -147,6 +153,9 @@ data class HomePrefs(
 ) {
     val resolvedMediaWidgetStyle: MediaWidgetStyle
         get() = MediaWidgetStyle.fromId(mediaWidgetStyle)
+
+    val resolvedHeaderSayingsCycle: HeaderSayingsCycle
+        get() = HeaderSayingsCycle.fromId(headerSayingsCycle)
 
     val resolvedFavoritesDisplayMode: FavoritesDisplayMode
         get() = FavoritesDisplayMode.fromId(favoritesDisplayMode)
@@ -209,6 +218,8 @@ class PrefsRepository internal constructor(
         val DRAWER_TEXT_SIZE_SP = intPreferencesKey("drawer_text_size_sp")
         val SHOW_MEDIA_WIDGET = booleanPreferencesKey("show_media_widget")
         val MEDIA_WIDGET_STYLE = stringPreferencesKey("media_widget_style")
+        val HEADER_SAYINGS = stringPreferencesKey("header_sayings")
+        val HEADER_SAYINGS_CYCLE = stringPreferencesKey("header_sayings_cycle")
         val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
         val CLOCK_FONT_PRESET = stringPreferencesKey("clock_font_preset")
         val CLOCK_FONT_WEIGHT = stringPreferencesKey("clock_font_weight")
@@ -330,6 +341,8 @@ class PrefsRepository internal constructor(
             drawerTextSizeSp = p[DRAWER_TEXT_SIZE_SP]?.let(::clampAreaTextSp) ?: areaTextSpForScale(textScale),
             showMediaWidget = p[SHOW_MEDIA_WIDGET] ?: true,
             mediaWidgetStyle = MediaWidgetStyle.fromId(p[MEDIA_WIDGET_STYLE]).id,
+            headerSayings = normalizeHeaderSayings(p[HEADER_SAYINGS]),
+            headerSayingsCycle = HeaderSayingsCycle.fromId(p[HEADER_SAYINGS_CYCLE]).id,
             iconPackPackage = p[ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
             clockFontPreset = ClockFontPreset.fromId(p[CLOCK_FONT_PRESET]).id,
             clockFontWeight = p[CLOCK_FONT_WEIGHT]?.let { ClockFontWeight.fromId(it).id }
@@ -455,6 +468,17 @@ class PrefsRepository internal constructor(
 
     suspend fun setMediaWidgetStyle(style: MediaWidgetStyle) {
         dataStore.edit { it[MEDIA_WIDGET_STYLE] = style.id }
+    }
+
+    suspend fun setHeaderSayings(raw: String) {
+        val cleaned = normalizeHeaderSayings(raw)
+        dataStore.edit { prefs ->
+            if (cleaned.isEmpty()) prefs.remove(HEADER_SAYINGS) else prefs[HEADER_SAYINGS] = cleaned
+        }
+    }
+
+    suspend fun setHeaderSayingsCycle(cycle: HeaderSayingsCycle) {
+        dataStore.edit { it[HEADER_SAYINGS_CYCLE] = cycle.id }
     }
 
     suspend fun setIconPackPackage(packageName: String?) {

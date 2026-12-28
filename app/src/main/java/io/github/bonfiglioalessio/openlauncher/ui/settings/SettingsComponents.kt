@@ -536,3 +536,11 @@ internal fun formatInlineNotificationsSummary(
     }
     return if (enabled.isEmpty()) offLabel else enabled.joinToString(", ")
 }
+
+@Composable
+internal fun headerSayingsCycleLabel(cycle: io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle): String = when (cycle) {
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.ON_UNLOCK -> stringResource(R.string.header_sayings_cycle_on_unlock)
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.HOURLY -> stringResource(R.string.header_sayings_cycle_hourly)
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.DAILY -> stringResource(R.string.header_sayings_cycle_daily)
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.MANUAL -> stringResource(R.string.header_sayings_cycle_manual)
+}

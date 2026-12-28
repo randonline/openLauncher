@@ -19,6 +19,7 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFontPreset
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
 import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.HomeSwipeAction
 import io.github.bonfiglioalessio.openlauncher.util.ThemeMode
@@ -622,5 +623,19 @@ class PrefsRepositoryTest {
             assertEquals(64, repo.homePrefs.first().alphabetEdgeSizeDp)
             repo.setAlphabetEdgeSizeDp(40)
             assertEquals(40, repo.homePrefs.first().alphabetEdgeSizeDp)
+        }
+
+    @Test
+    fun `header sayings default off and round-trip text and cycle`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val repo = createRepo(backgroundScope)
+            assertEquals("", repo.homePrefs.first().headerSayings)
+            assertEquals(HeaderSayingsCycle.ON_UNLOCK, repo.homePrefs.first().resolvedHeaderSayingsCycle)
+            repo.setHeaderSayings(" always and never \n\n stay curious ")
+            assertEquals("always and never\nstay curious", repo.homePrefs.first().headerSayings)
+            repo.setHeaderSayingsCycle(HeaderSayingsCycle.DAILY)
+            assertEquals(HeaderSayingsCycle.DAILY.id, repo.homePrefs.first().headerSayingsCycle)
+            repo.setHeaderSayings("  \n ")
+            assertEquals("", repo.homePrefs.first().headerSayings)
         }
 }

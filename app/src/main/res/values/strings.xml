@@ -543,6 +543,19 @@
     <string name="clock_hidden">Hidden</string>
     <string name="settings_clock_position">Clock position</string>
     <string name="settings_clock_position_desc">Move the clock higher or lower on Home</string>
+    <string name="settings_header_sayings">Header sayings</string>
+    <string name="settings_header_sayings_desc">Short lines shown next to the battery, one per line</string>
+    <string name="settings_header_sayings_off">Off</string>
+    <plurals name="settings_header_sayings_count">
+        <item quantity="one">%1$d saying</item>
+        <item quantity="other">%1$d sayings</item>
+    </plurals>
+    <string name="settings_header_sayings_hint">always and never</string>
+    <string name="settings_header_sayings_cycle">Sayings cycle</string>
+    <string name="header_sayings_cycle_on_unlock">On unlock</string>
+    <string name="header_sayings_cycle_hourly">Hourly</string>
+    <string name="header_sayings_cycle_daily">Daily</string>
+    <string name="header_sayings_cycle_manual">Manual (tap only)</string>
     <string name="private_space_name">Private space</string>
     <string name="settings_search_web">Web search</string>
     <string name="settings_search_web_desc">Show a web search option in Search</string>
