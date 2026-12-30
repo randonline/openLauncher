@@ -62,6 +62,9 @@ class HomeShortcutRepository @Inject constructor(
 
     val shortcuts: Flow<List<HomeShortcut>> = homeFolderRepository.observeHomeShortcuts()
 
+    /** Top-level and folder-member shortcuts: everything that must stay pinned in the system. */
+    private val allShortcutRows: Flow<List<HomeShortcut>> = homeFolderRepository.observeAllShortcutRows()
+
     private val callback = object : LauncherApps.Callback() {
         override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
             ShortcutIconCache.evictPackage(packageName)
@@ -83,7 +86,7 @@ class HomeShortcutRepository @Inject constructor(
         // changes trigger it: a shortcut an app asked to pin exists only while pinned, so syncing on
         // the system's own change callback could unpin it before its row is written.
         scope.launch {
-            shortcuts.distinctUntilChanged().collectLatest { rows ->
+            allShortcutRows.distinctUntilChanged().collectLatest { rows ->
                 pinSyncMutex.withLock { syncPinnedShortcuts(rows) }
             }
         }

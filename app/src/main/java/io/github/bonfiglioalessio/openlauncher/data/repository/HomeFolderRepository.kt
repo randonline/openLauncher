@@ -38,6 +38,12 @@ class HomeFolderRepository @Inject constructor(
 
     fun observeHomeShortcuts(): Flow<List<HomeShortcut>> = shortcutDao.observeAll()
 
+    /**
+     * Every stored shortcut row: top-level [HomeShortcut]s and shortcut members inside folders.
+     * Read in one Room query so a move into a folder cannot be observed halfway through.
+     */
+    fun observeAllShortcutRows(): Flow<List<HomeShortcut>> = shortcutDao.observeAllWithFolderMembers()
+
     fun observeAllFolderShortcuts(): Flow<List<FolderShortcut>> = folderDao.observeAllFolderShortcuts()
 
     /** Next free Home position: favorites, folders and shortcuts share one ordering. */
