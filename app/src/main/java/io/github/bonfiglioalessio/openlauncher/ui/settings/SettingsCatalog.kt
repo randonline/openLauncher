@@ -367,6 +367,20 @@ internal enum class Setting(
         prefKeys = listOf(PrefsRepository.HEADER_SYSTEM_METRICS),
         keywordsRes = R.string.settings_keywords_system_info,
     ),
+    HEADER_SAYINGS(
+        SettingsPage.CLOCK,
+        R.string.settings_header_sayings,
+        R.string.settings_header_sayings_desc,
+        parent = SHOW_CLOCK,
+        prefKeys = listOf(PrefsRepository.HEADER_SAYINGS),
+        keywordsRes = R.string.settings_keywords_header_sayings,
+    ),
+    HEADER_SAYINGS_CYCLE(
+        SettingsPage.CLOCK,
+        R.string.settings_header_sayings_cycle,
+        parent = HEADER_SAYINGS,
+        prefKeys = listOf(PrefsRepository.HEADER_SAYINGS_CYCLE),
+    ),
 
     // Gestures & quick actions
     SWIPE_UP(

@@ -28,6 +28,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +106,11 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
+import io.github.bonfiglioalessio.openlauncher.util.resolveHeaderSayingIndex
+import io.github.bonfiglioalessio.openlauncher.util.localEpochDay
+import io.github.bonfiglioalessio.openlauncher.util.headerSayingNeedsOwnLine
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import androidx.compose.ui.text.rememberTextMeasurer
 import io.github.bonfiglioalessio.openlauncher.util.customAppFontVersion
 import io.github.bonfiglioalessio.openlauncher.util.resolveClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.resolveClockOutlineTypeface
@@ -131,12 +138,17 @@ fun ClockBatteryHeader(
     activeSystemMetric: SystemInfoMetric? = SystemInfoMetric.BATTERY,
     onSelectSystemMetric: ((SystemInfoMetric) -> Unit)? = null,
     onSystemInfoLongClick: ((SystemInfoSnapshot) -> Unit)? = null,
+    headerSayings: List<String> = emptyList(),
+    headerSayingsCycle: String = HeaderSayingsCycle.ON_UNLOCK.id,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var systemSnapshot by remember { mutableStateOf(readSystemInfoSnapshot(context)) }
+    var unlockAdvances by rememberSaveable { mutableIntStateOf(0) }
+    var tapAdvances by rememberSaveable { mutableIntStateOf(0) }
+    var stoppedSinceResume by rememberSaveable { mutableStateOf(false) }
     val resolvedMetric = remember(enabledSystemMetrics, activeSystemMetric) {
         SystemInfoMetric.resolveActive(activeSystemMetric?.id, enabledSystemMetrics)
     }
@@ -203,7 +215,17 @@ fun ClockBatteryHeader(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> register()
-                Lifecycle.Event.ON_STOP -> unregister()
+                Lifecycle.Event.ON_STOP -> {
+                    unregister()
+                    stoppedSinceResume = true
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    // Only a resume that follows a real stop (screen off, another app) advances the saying.
+                    if (stoppedSinceResume) {
+                        stoppedSinceResume = false
+                        unlockAdvances += 1
+                    }
+                }
                 else -> Unit
             }
         }
@@ -476,6 +498,123 @@ fun ClockBatteryHeader(
                         maxLines = 1,
                         softWrap = false,
                     )
+                }
+            }
+        }
+        val dateLineStyle = MaterialTheme.typography.titleMedium.copy(
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = (-0.15).sp,
+            fontFeatureSettings = "tnum",
+            shadow = LocalOverlayText.current.shadow,
+        )
+        val dateText = formattedDate
+        val dateClickModifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onDateClick,
+        )
+        val sayingIndex = if (headerSayings.isEmpty()) {
+            -1
+        } else {
+            resolveHeaderSayingIndex(
+                cycle = HeaderSayingsCycle.fromId(headerSayingsCycle),
+                sayingCount = headerSayings.size,
+                nowMs = currentTimeMs,
+                localEpochDay = localEpochDay(currentTimeMs),
+                unlockAdvances = unlockAdvances,
+                tapAdvances = tapAdvances,
+            )
+        }
+        if (sayingIndex >= 0) {
+            val sayingText = headerSayings[sayingIndex]
+            val sayingWithSeparatorAnnotated = remember(sayingText, overlayTextColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
+                        append("  ·  ")
+                    }
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                        append(sayingText)
+                    }
+                }
+            }
+            val sayingOwnLineAnnotated = remember(sayingText, overlayTextColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                        append(sayingText)
+                    }
+                }
+            }
+            val textMeasurer = rememberTextMeasurer()
+            val dateWidthPx = remember(textMeasurer, dateText, dateLineStyle) {
+                textMeasurer
+                    .measure(text = dateText, style = dateLineStyle, maxLines = 1, softWrap = false)
+                    .size
+                    .width
+            }
+            val sayingWithSeparatorWidthPx = remember(
+                textMeasurer,
+                sayingWithSeparatorAnnotated,
+                dateLineStyle,
+            ) {
+                textMeasurer
+                    .measure(text = sayingWithSeparatorAnnotated, style = dateLineStyle, maxLines = 1, softWrap = false)
+                    .size
+                    .width
+            }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                val maxWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+                val sayingNeedsOwnLine = headerSayingNeedsOwnLine(
+                    dateWidth = dateWidthPx,
+                    sayingWithSeparatorWidth = sayingWithSeparatorWidthPx,
+                    maxWidth = maxWidthPx,
+                )
+                if (!sayingNeedsOwnLine) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = dateText,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            maxLines = 1,
+                            modifier = dateClickModifier,
+                        )
+                        Text(
+                            text = sayingWithSeparatorAnnotated,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { tapAdvances += 1 },
+                                ),
+                        )
+                    }
+                } else {
+                    Column {
+                        Text(
+                            text = dateText,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            maxLines = 1,
+                            modifier = dateClickModifier,
+                        )
+                        Text(
+                            text = sayingOwnLineAnnotated,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { tapAdvances += 1 },
+                                ),
+                        )
+                    }
                 }
             }
         }

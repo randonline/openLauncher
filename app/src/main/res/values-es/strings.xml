@@ -657,6 +657,19 @@
     <string name="clock_hidden">Oculto</string>
     <string name="settings_clock_position">Posición del reloj</string>
     <string name="settings_clock_position_desc">Mueve el reloj más arriba o más abajo en Inicio</string>
+    <string name="settings_header_sayings">Header sayings</string>
+    <string name="settings_header_sayings_desc">Short lines shown next to the battery, one per line</string>
+    <string name="settings_header_sayings_off">Off</string>
+    <plurals name="settings_header_sayings_count">
+        <item quantity="one">%1$d saying</item>
+        <item quantity="other">%1$d sayings</item>
+    </plurals>
+    <string name="settings_header_sayings_hint">always and never</string>
+    <string name="settings_header_sayings_cycle">Sayings cycle</string>
+    <string name="header_sayings_cycle_on_unlock">On unlock</string>
+    <string name="header_sayings_cycle_hourly">Hourly</string>
+    <string name="header_sayings_cycle_daily">Daily</string>
+    <string name="header_sayings_cycle_manual">Manual (tap only)</string>
     <string name="private_space_name">Espacio privado</string>
     <string name="settings_search_web">Búsqueda web</string>
     <string name="settings_search_web_desc">Muestra una opción de búsqueda web en Buscar</string>
@@ -834,6 +847,7 @@
     <string name="settings_keywords_margin">margen, espacio, sangría</string>
     <string name="settings_keywords_clock_format">24 horas, 12 horas, 24h, 12h, AM, PM</string>
     <string name="settings_keywords_system_info">batería, RAM, memoria, almacenamiento, temperatura, uptime</string>
+    <string name="settings_keywords_header_sayings">quote, quotes, motto, inspiration, header text</string>
     <string name="settings_keywords_weather">temperatura, pronóstico, clima, Breezy, Gadgetbridge</string>
     <string name="settings_keywords_weather_unit">Celsius, Fahrenheit, grados, tiempo</string>
     <string name="settings_keywords_agenda">agenda, eventos, tareas, recordatorios</string>

@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +45,7 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
+import io.github.bonfiglioalessio.openlauncher.util.parseHeaderSayings
 import io.github.bonfiglioalessio.openlauncher.util.MAX_CLOCK_POSITION_PERCENT
 import io.github.bonfiglioalessio.openlauncher.util.MIN_CLOCK_POSITION_PERCENT
 import io.github.bonfiglioalessio.openlauncher.util.supportsClockFontWeight
@@ -107,6 +109,10 @@ internal fun ClockPage(
 
                     SectionDivider()
                     ClockSystemInfoRow(ui)
+
+                    SectionDivider()
+                    HeaderSayingsRow(ui)
+                    HeaderSayingsCycleRow(ui)
                 }
             }
         }
@@ -397,5 +403,30 @@ private fun ClockSystemInfoRow(ui: SettingsUi) {
             metrics.map { stringResource(it.labelRes) }.joinToString(", ")
         },
         onClick = { ui.open(SettingsSheet.SystemMetrics) },
+    )
+}
+
+@Composable
+private fun HeaderSayingsRow(ui: SettingsUi) {
+    val count = parseHeaderSayings(ui.homePrefs.headerSayings).size
+    SettingsAction(
+        setting = Setting.HEADER_SAYINGS,
+        subtitle = if (count == 0) {
+            stringResource(R.string.settings_header_sayings_off)
+        } else {
+            pluralStringResource(R.plurals.settings_header_sayings_count, count, count)
+        },
+        onClick = { ui.open(SettingsSheet.HeaderSayings) },
+    )
+}
+
+@Composable
+private fun HeaderSayingsCycleRow(ui: SettingsUi) {
+    val count = parseHeaderSayings(ui.homePrefs.headerSayings).size
+    if (count == 0) return
+    SettingsAction(
+        setting = Setting.HEADER_SAYINGS_CYCLE,
+        subtitle = headerSayingsCycleLabel(ui.homePrefs.resolvedHeaderSayingsCycle),
+        onClick = { ui.open(SettingsSheet.HeaderSayingsCycle) },
     )
 }
