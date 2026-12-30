@@ -15,6 +15,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.MAX_CUSTOM_APP_LABEL_L
 import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
+import io.github.bonfiglioalessio.openlauncher.data.model.homeShortcutKey
 import io.github.bonfiglioalessio.openlauncher.data.model.normalizeFolderName
 import io.github.bonfiglioalessio.openlauncher.data.backup.RestoredFolder
 import io.github.bonfiglioalessio.openlauncher.ui.home.HomeEditDraft
@@ -86,30 +87,56 @@ class HomeFolderRepository @Inject constructor(
     /**
      * Stores [shortcut] or widens its placement (e.g. Home + Drawer = Both).
      * Returns false when it is already stored with at least the requested placement.
+     * A shortcut that already belongs to a Home folder stays folder-only (it is already on Home)
+     * so adding/discovering it again never creates a duplicate top-level entry.
      */
     suspend fun addHomeShortcut(shortcut: HomeShortcut): Boolean =
         database.withTransaction {
             val key = shortcut.shortcutKey
-            val existing = shortcutDao.getAllOnce().firstOrNull { it.shortcutKey == key }
-            if (existing == null) {
+            val matches = shortcutDao.getAllOnce().filter { it.shortcutKey == key }
+            val inHomeFolder = shortcutIsInHomeFolderInTx(key)
+            if (matches.isEmpty()) {
+                val placement = if (shortcut.isOnHome && inHomeFolder) {
+                    ShortcutPlacement.of(onHome = false, inDrawer = shortcut.isInDrawer)
+                } else {
+                    shortcut.resolvedPlacement
+                }
                 shortcutDao.upsert(
-                    shortcut.copy(position = nextHomePosition(), userHandleString = shortcut.userSerial)
+                    shortcut.copy(
+                        position = nextHomePosition(),
+                        userHandleString = shortcut.userSerial,
+                        placement = placement.id,
+                    )
                 )
                 return@withTransaction true
             }
-            val newOnHome = existing.isOnHome || shortcut.isOnHome
+            val existing = matches.firstOrNull { it.isOnHome } ?: matches.first()
+            if (matches.size > 1 || existing.userHandleString.isBlank()) {
+                // Collapse legacy duplicate rows (blank serial vs "0") into one canonical row.
+                shortcutDao.delete(existing.packageName, existing.shortcutId, existing.userSerial)
+            }
+            val existingOnHome = existing.isOnHome && !inHomeFolder
+            val newOnHome = existingOnHome || (shortcut.isOnHome && !inHomeFolder)
             val newInDrawer = existing.isInDrawer || shortcut.isInDrawer
             val mergedPlacement = ShortcutPlacement.of(onHome = newOnHome, inDrawer = newInDrawer)
-            if (mergedPlacement == existing.resolvedPlacement) {
-                return@withTransaction false
-            }
-            val serial = existing.userSerial
-            shortcutDao.updatePlacement(existing.packageName, existing.shortcutId, serial, mergedPlacement.id)
-            if (!existing.isOnHome && newOnHome) {
-                shortcutDao.updatePosition(existing.packageName, existing.shortcutId, serial, nextHomePosition())
-            }
-            true
+            val canonical = existing.copy(
+                position = if (!existingOnHome && newOnHome) nextHomePosition() else existing.position,
+                userHandleString = existing.userSerial,
+                placement = mergedPlacement.id,
+            )
+            shortcutDao.upsert(canonical)
+            mergedPlacement != existing.resolvedPlacement ||
+                existing.userHandleString != canonical.userHandleString
         }
+
+    private suspend fun shortcutIsInHomeFolderInTx(shortcutKey: String): Boolean {
+        val homeFolderIds = folderDao.getAllFoldersOnce()
+            .filter { it.isOnHome }
+            .mapTo(HashSet()) { it.id }
+        if (homeFolderIds.isEmpty()) return false
+        return folderDao.getAllFolderShortcutsOnce()
+            .any { it.folderId in homeFolderIds && it.shortcutKey == shortcutKey }
+    }
 
     suspend fun removeHomeShortcut(packageName: String, shortcutId: String, userSerial: String) {
         val serial = userSerial.ifBlank { "0" }
@@ -128,17 +155,16 @@ class HomeFolderRepository @Inject constructor(
         database.withTransaction {
             val existing = shortcutDao.getAllOnce().firstOrNull { it.shortcutKey == shortcut.shortcutKey }
                 ?: return@withTransaction
-            if (!onHome && !inDrawer) {
-                val stillInFolder = folderDao.getAllFolderShortcutsOnce()
-                    .any { it.shortcutKey == existing.shortcutKey }
-                if (!stillInFolder) {
-                    shortcutDao.delete(existing.packageName, existing.shortcutId, serial)
-                    return@withTransaction
-                }
+            val stillInFolder = folderDao.getAllFolderShortcutsOnce()
+                .any { it.shortcutKey == existing.shortcutKey }
+            if (!onHome && !inDrawer && !stillInFolder) {
+                shortcutDao.delete(existing.packageName, existing.shortcutId, serial)
+                return@withTransaction
             }
-            val target = ShortcutPlacement.of(onHome = onHome, inDrawer = inDrawer)
+            val effectiveOnHome = onHome && !shortcutIsInHomeFolderInTx(existing.shortcutKey)
+            val target = ShortcutPlacement.of(onHome = effectiveOnHome, inDrawer = inDrawer)
             shortcutDao.updatePlacement(existing.packageName, existing.shortcutId, serial, target.id)
-            if (!existing.isOnHome && onHome) {
+            if (!existing.isOnHome && effectiveOnHome) {
                 shortcutDao.updatePosition(existing.packageName, existing.shortcutId, serial, nextHomePosition())
             }
         }
@@ -205,30 +231,45 @@ class HomeFolderRepository @Inject constructor(
             val folder = folderDao.getFolderById(folderId) ?: return@withTransaction false
             val existing = folderDao.getShortcutsForFolder(folderId)
             val serial = shortcut.userSerial
+            val stored = shortcutDao.getAllOnce().firstOrNull { it.shortcutKey == shortcut.shortcutKey }
             if (existing.any { it.shortcutKey == shortcut.shortcutKey }) {
                 folderDao.deleteShortcutFromFolder(folderId, shortcut.packageName, shortcut.shortcutId, serial)
                 compactFolderShortcutsInTx(folderId)
+                if (
+                    folder.isOnHome && stored != null && stored.isOnHome && !stored.isInDrawer &&
+                    !shortcutIsInHomeFolderInTx(stored.shortcutKey)
+                ) {
+                    // A folder-only shortcut that had been promoted to top level must not reappear
+                    // at top level after leaving its folder; prune deletes it when unreferenced.
+                    shortcutDao.updatePlacement(
+                        stored.packageName,
+                        stored.shortcutId,
+                        stored.userSerial,
+                        ShortcutPlacement.FOLDER_ONLY.id,
+                    )
+                }
                 pruneOrphanedFolderOnlyShortcutsInTx()
                 false
             } else {
                 val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+                val target = stored ?: shortcut
                 folderDao.upsertFolderShortcuts(
                     listOf(
                         FolderShortcut(
                             folderId = folderId,
                             position = nextPos,
-                            packageName = shortcut.packageName,
-                            shortcutId = shortcut.shortcutId,
-                            userHandleString = serial,
+                            packageName = target.packageName,
+                            shortcutId = target.shortcutId,
+                            userHandleString = target.userSerial,
                         )
                     )
                 )
-                if (folder.isOnHome && shortcut.isOnHome) {
-                    val nextPlacement = ShortcutPlacement.of(onHome = false, inDrawer = shortcut.isInDrawer)
+                if (folder.isOnHome && target.isOnHome) {
+                    val nextPlacement = ShortcutPlacement.of(onHome = false, inDrawer = target.isInDrawer)
                     shortcutDao.updatePlacement(
-                        shortcut.packageName,
-                        shortcut.shortcutId,
-                        serial,
+                        target.packageName,
+                        target.shortcutId,
+                        target.userSerial,
                         nextPlacement.id,
                     )
                 }
@@ -239,38 +280,70 @@ class HomeFolderRepository @Inject constructor(
     suspend fun setFolderShortcuts(folderId: Long, shortcuts: List<FolderShortcut>) =
         database.withTransaction {
             val folder = folderDao.getFolderById(folderId) ?: return@withTransaction
-            val storedByKey = shortcutDao.getAllOnce().associateBy { it.shortcutKey }
+            val storedByKey = shortcutDao.getAllOnce()
+                .distinctBy { it.shortcutKey }
+                .associateBy { it.shortcutKey }
+            val previousKeys = folderDao.getShortcutsForFolder(folderId)
+                .mapTo(HashSet()) { it.shortcutKey }
             val seen = HashSet<String>(shortcuts.size)
             val normalized = ArrayList<FolderShortcut>(shortcuts.size)
             for (item in shortcuts) {
-                val stored = storedByKey[item.shortcutKey] ?: continue
-                if (!seen.add(stored.shortcutKey)) continue
+                val stored = storedByKey[item.shortcutKey]
+                val packageName = stored?.packageName ?: item.packageName
+                val shortcutId = stored?.shortcutId ?: item.shortcutId
+                val serial = stored?.userSerial ?: item.userSerial
+                if (shortcutId.isBlank()) continue
+                val key = homeShortcutKey(packageName, serial, shortcutId)
+                if (!seen.add(key)) continue
                 normalized.add(
                     FolderShortcut(
                         folderId = folderId,
                         position = normalized.size,
-                        packageName = stored.packageName,
-                        shortcutId = stored.shortcutId,
-                        userHandleString = stored.userSerial,
+                        packageName = packageName,
+                        shortcutId = shortcutId,
+                        userHandleString = serial,
                     )
                 )
             }
             folderDao.deleteAllShortcutsInFolder(folderId)
             if (normalized.isNotEmpty()) {
                 folderDao.upsertFolderShortcuts(normalized)
-                if (folder.isOnHome) {
-                    for (fs in normalized) {
-                        val stored = storedByKey[fs.shortcutKey] ?: continue
-                        if (stored.isOnHome) {
-                            val nextPlacement = ShortcutPlacement.of(onHome = false, inDrawer = stored.isInDrawer)
-                            shortcutDao.updatePlacement(
-                                stored.packageName,
-                                stored.shortcutId,
-                                stored.userSerial,
-                                nextPlacement.id,
-                            )
-                        }
+            }
+            val remainingFolderKeys = folderDao.getAllFolderShortcutsOnce()
+                .mapTo(HashSet()) { it.shortcutKey }
+            val homeFolderKeys = folderDao.getAllFoldersOnce()
+                .filter { it.isOnHome }
+                .mapTo(HashSet()) { it.id }
+                .let { ids ->
+                    folderDao.getAllFolderShortcutsOnce()
+                        .filter { it.folderId in ids }
+                        .mapTo(HashSet()) { it.shortcutKey }
+                }
+            val affectedKeys = previousKeys + normalized.mapTo(HashSet()) { it.shortcutKey }
+            for (key in affectedKeys) {
+                val stored = storedByKey[key] ?: continue
+                if (key in homeFolderKeys) {
+                    if (stored.isOnHome) {
+                        val nextPlacement = ShortcutPlacement.of(onHome = false, inDrawer = stored.isInDrawer)
+                        shortcutDao.updatePlacement(
+                            stored.packageName,
+                            stored.shortcutId,
+                            stored.userSerial,
+                            nextPlacement.id,
+                        )
                     }
+                } else if (
+                    folder.isOnHome && key !in remainingFolderKeys &&
+                    stored.isOnHome && !stored.isInDrawer
+                ) {
+                    // Removing a folder-only member from a Home folder must not resurrect it as a
+                    // top-level Home shortcut; downgrade so the orphan prune removes it.
+                    shortcutDao.updatePlacement(
+                        stored.packageName,
+                        stored.shortcutId,
+                        stored.userSerial,
+                        ShortcutPlacement.FOLDER_ONLY.id,
+                    )
                 }
             }
             pruneOrphanedFolderOnlyShortcutsInTx()
@@ -453,6 +526,20 @@ class HomeFolderRepository @Inject constructor(
                     }
                 }
             }
+            if (effectivePlacement.isOnHome) {
+                val storedByKey = shortcutDao.getAllOnce().associateBy { it.shortcutKey }
+                for (membership in folderDao.getShortcutsForFolder(folderId)) {
+                    val stored = storedByKey[membership.shortcutKey] ?: continue
+                    if (!stored.isOnHome) continue
+                    val nextPlacement = ShortcutPlacement.of(onHome = false, inDrawer = stored.isInDrawer)
+                    shortcutDao.updatePlacement(
+                        stored.packageName,
+                        stored.shortcutId,
+                        stored.userSerial,
+                        nextPlacement.id,
+                    )
+                }
+            }
         }
     }
 
@@ -492,10 +579,28 @@ class HomeFolderRepository @Inject constructor(
     }
 
     suspend fun deleteFolder(folderId: Long): Int? = database.withTransaction {
-        val removedWidgetId = folderDao.getFolderById(folderId)?.widgetId?.takeIf { it > 0 }
+        val folder = folderDao.getFolderById(folderId)
+        val removedWidgetId = folder?.widgetId?.takeIf { it > 0 }
+        val removedShortcutKeys = folderDao.getShortcutsForFolder(folderId).map { it.shortcutKey }
         folderDao.deleteAllAppsInFolder(folderId)
         folderDao.deleteAllShortcutsInFolder(folderId)
         folderDao.deleteFolder(folderId)
+        if (folder?.isOnHome == true) {
+            val storedByKey = shortcutDao.getAllOnce().associateBy { it.shortcutKey }
+            for (key in removedShortcutKeys) {
+                val stored = storedByKey[key] ?: continue
+                if (stored.isOnHome && !stored.isInDrawer && !shortcutIsInHomeFolderInTx(key)) {
+                    // Deleting a Home folder removes its folder-only members; never leave a stale
+                    // promoted row behind as a duplicate top-level shortcut.
+                    shortcutDao.updatePlacement(
+                        stored.packageName,
+                        stored.shortcutId,
+                        stored.userSerial,
+                        ShortcutPlacement.FOLDER_ONLY.id,
+                    )
+                }
+            }
+        }
         pruneOrphanedFolderOnlyShortcutsInTx()
         removedWidgetId
     }
@@ -623,18 +728,29 @@ class HomeFolderRepository @Inject constructor(
             .filter { it.id in removedIds }
             .mapNotNull { it.widgetId?.takeIf { id -> id > 0 } }
 
-        val existingShortcuts = shortcutDao.getAllOnce()
+        // Collapse any legacy duplicate rows (blank serial vs "0") by the canonical shortcut key.
+        val existingByKey = LinkedHashMap<String, HomeShortcut>()
+        for (row in shortcutDao.getAllOnce()) {
+            val key = row.shortcutKey
+            val current = existingByKey[key]
+            if (
+                current == null ||
+                (row.isOnHome && !current.isOnHome) ||
+                (row.customLabel != null && current.customLabel == null)
+            ) {
+                existingByKey[key] = row
+            }
+        }
+        val existingShortcuts = existingByKey.values.toList()
         for (removedId in removedIds) {
             folderDao.deleteAllAppsInFolder(removedId)
             folderDao.deleteAllShortcutsInFolder(removedId)
             folderDao.deleteFolder(removedId)
         }
-        val remainingFolderShortcutKeys = folderDao.getAllFolderShortcutsOnce()
-            .mapTo(HashSet()) { it.shortcutKey }
 
             val newFavorites = ArrayList<FavoriteApp>(draft.entries.size)
             val seenFavKeys = HashSet<String>(draft.entries.size)
-            val newShortcuts = ArrayList<HomeShortcut>()
+            val topLevelShortcuts = ArrayList<HomeShortcut>()
             val seenShortcutKeys = HashSet<String>()
 
             draft.entries.forEachIndexed { index, entry ->
@@ -689,17 +805,47 @@ class HomeFolderRepository @Inject constructor(
                         if (normalizedApps.isNotEmpty()) {
                             folderDao.upsertFolderApps(normalizedApps)
                         }
+                        val rawFolderShortcuts = draft.folderShortcuts?.get(entry.id)
+                        if (rawFolderShortcuts != null) {
+                            val seenShortcutMembers = HashSet<String>(rawFolderShortcuts.size)
+                            val normalizedShortcuts = ArrayList<FolderShortcut>(rawFolderShortcuts.size)
+                            for (item in rawFolderShortcuts) {
+                                val stored = existingByKey[item.shortcutKey] ?: draft.storedShortcut(item.shortcutKey)
+                                val packageName = stored?.packageName ?: item.packageName
+                                val shortcutId = stored?.shortcutId ?: item.shortcutId
+                                val serial = stored?.userSerial ?: item.userSerial
+                                if (shortcutId.isBlank()) continue
+                                if ("$packageName|$serial" in privateKeys) continue
+                                val key = homeShortcutKey(packageName, serial, shortcutId)
+                                if (!seenShortcutMembers.add(key)) continue
+                                normalizedShortcuts.add(
+                                    FolderShortcut(
+                                        folderId = persistedId,
+                                        position = normalizedShortcuts.size,
+                                        packageName = packageName,
+                                        shortcutId = shortcutId,
+                                        userHandleString = serial,
+                                    )
+                                )
+                            }
+                            folderDao.deleteAllShortcutsInFolder(persistedId)
+                            if (normalizedShortcuts.isNotEmpty()) {
+                                folderDao.upsertFolderShortcuts(normalizedShortcuts)
+                            }
+                        }
                     }
                     is HomeEditEntry.Shortcut -> {
                         val shortcut = entry.shortcut
                         if (shortcut.appKey !in privateKeys && seenShortcutKeys.add(shortcut.shortcutKey)) {
-                            newShortcuts.add(
-                                shortcut.copy(
+                            val base = existingByKey[shortcut.shortcutKey] ?: shortcut
+                            val inDrawer = base.isInDrawer || shortcut.isInDrawer
+                            topLevelShortcuts.add(
+                                base.copy(
                                     position = index,
-                                    userHandleString = shortcut.userSerial,
+                                    userHandleString = base.userSerial,
                                     placement = ShortcutPlacement.of(
                                         onHome = true,
-                                        inDrawer = shortcut.isInDrawer,
+                                        inDrawer = inDrawer,
                                     ).id,
                                 )
                             )
@@ -708,21 +854,51 @@ class HomeFolderRepository @Inject constructor(
                 }
             }
 
-            // Preserve drawer-only and folder-only shortcuts, and downgrade removed Home shortcuts
-            // when they still belong to the drawer or a folder.
-            for (existing in existingShortcuts) {
-                if (existing.appKey in privateKeys) continue
-                if (existing.shortcutKey in seenShortcutKeys) continue
-                val stillInFolder = existing.shortcutKey in remainingFolderShortcutKeys
-                when {
-                    existing.isInDrawer -> newShortcuts.add(
-                        existing.copy(placement = ShortcutPlacement.DRAWER.id, userHandleString = existing.userSerial)
-                    )
-                    stillInFolder -> newShortcuts.add(
-                        existing.copy(placement = ShortcutPlacement.FOLDER_ONLY.id, userHandleString = existing.userSerial)
-                    )
+            val allFoldersAfterSave = folderDao.getAllFoldersOnce()
+            val homeFolderIdsAfterSave = allFoldersAfterSave
+                .filter { it.isOnHome }
+                .mapTo(HashSet()) { it.id }
+            val allFolderShortcutsAfterSave = folderDao.getAllFolderShortcutsOnce()
+            val allFolderShortcutKeys = allFolderShortcutsAfterSave
+                .mapTo(HashSet()) { it.shortcutKey }
+            val homeFolderShortcutKeys = allFolderShortcutsAfterSave
+                .asSequence()
+                .filter { it.folderId in homeFolderIdsAfterSave }
+                .mapTo(HashSet()) { it.shortcutKey }
+
+            val finalShortcutsByKey = LinkedHashMap<String, HomeShortcut>()
+            // Draft entries stay top-level unless they also sit in a Home folder (then the folder
+            // row is their single Home entry) or unless the caller only moved them into a folder.
+            for (shortcut in topLevelShortcuts) {
+                val key = shortcut.shortcutKey
+                val placed = if (key in homeFolderShortcutKeys) {
+                    val next = ShortcutPlacement.of(onHome = false, inDrawer = shortcut.isInDrawer)
+                    shortcut.copy(placement = next.id)
+                } else {
+                    shortcut
                 }
+                finalShortcutsByKey[key] = placed
             }
+            // Keep rows removed from the top-level draft when they still belong to the drawer or
+            // to a folder; downgrade them to folder-only so they never reappear as duplicates.
+            for (existing in existingShortcuts) {
+                val key = existing.shortcutKey
+                if (key in seenShortcutKeys) continue
+                if (existing.appKey in privateKeys) continue
+                val placement = when {
+                    existing.isInDrawer -> ShortcutPlacement.DRAWER
+                    key in allFolderShortcutKeys -> ShortcutPlacement.FOLDER_ONLY
+                    else -> null
+                } ?: continue
+                finalShortcutsByKey.putIfAbsent(
+                    key,
+                    existing.copy(
+                        placement = placement.id,
+                        userHandleString = existing.userSerial,
+                    )
+                )
+            }
+            val newShortcuts = finalShortcutsByKey.values.toList()
 
             favoriteDao.deleteAll()
             if (newFavorites.isNotEmpty()) {
@@ -732,6 +908,7 @@ class HomeFolderRepository @Inject constructor(
             if (newShortcuts.isNotEmpty()) {
                 shortcutDao.insertAll(newShortcuts)
             }
+            pruneOrphanedFolderOnlyShortcutsInTx()
             removedWidgetIds
         }
 

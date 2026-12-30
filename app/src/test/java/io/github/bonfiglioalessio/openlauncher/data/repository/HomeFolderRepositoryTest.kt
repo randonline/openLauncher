@@ -14,10 +14,12 @@ import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.LiveShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
 import io.github.bonfiglioalessio.openlauncher.data.model.buildFolderEntries
 import io.github.bonfiglioalessio.openlauncher.data.model.buildHomeEntries
+import io.github.bonfiglioalessio.openlauncher.data.model.topLevelHomeShortcuts
 import io.github.bonfiglioalessio.openlauncher.ui.home.HomeEditDraft
 import io.github.bonfiglioalessio.openlauncher.ui.home.HomeEditEntry
 import kotlinx.coroutines.flow.first
@@ -514,6 +516,165 @@ class HomeFolderRepositoryTest {
             folderShortcuts = folderShortcuts,
         ).filterIsInstance<HomeEntry.Folder>().single()
         assertEquals(listOf(grokId, octopusId), homeFolder.shortcuts.map { it.shortcut.shortcutId })
+    }
+
+    private fun webShortcut(id: String, label: String = id) = HomeShortcut(
+        position = 0,
+        packageName = "app.vanadium.browser",
+        shortcutId = id,
+        label = label,
+        userHandleString = "0",
+    )
+
+    @Test
+    fun `adding a newly discovered web app stores exactly one canonical row and repairs legacy duplicates`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok")
+        assertTrue(repo.addHomeShortcut(grok))
+        assertFalse(repo.addHomeShortcut(grok.copy(label = "Grok again")))
+        assertEquals(1, db.homeShortcutDao().getAllOnce().size)
+
+        // A legacy blank-serial duplicate of the same shortcut must collapse into the canonical row.
+        db.homeShortcutDao().upsert(grok.copy(userHandleString = "", placement = ShortcutPlacement.FOLDER_ONLY.id))
+        assertEquals(2, db.homeShortcutDao().getAllOnce().size)
+        repo.addHomeShortcut(grok)
+        val rows = db.homeShortcutDao().getAllOnce()
+        assertEquals(1, rows.size)
+        assertEquals("0", rows.single().userHandleString)
+        assertEquals(ShortcutPlacement.HOME, rows.single().resolvedPlacement)
+
+        // A legacy folder-only membership without a home_shortcuts row becomes one stored row that
+        // stays folder-only (it is already on Home inside the folder, never duplicated top-level).
+        val folderId = repo.createFolder("singularity", emptyList(), "Folder")
+        val octopusId = "web-octopus"
+        folderDao.upsertFolderShortcuts(
+            listOf(FolderShortcut(folderId, 0, browser.packageName, octopusId, "0")),
+        )
+        val octopus = webShortcut(octopusId, "Octopus")
+        assertTrue(repo.addHomeShortcut(octopus))
+        val afterLegacy = db.homeShortcutDao().getAllOnce().first { it.shortcutId == octopusId }
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, afterLegacy.resolvedPlacement)
+        val allRows = db.homeShortcutDao().getAllOnce()
+        val folders = folderDao.getAllFoldersOnce()
+        val memberships = folderDao.getAllFolderShortcutsOnce()
+        assertEquals(listOf(grok.shortcutKey), topLevelHomeShortcuts(allRows, folders, memberships).map { it.shortcutKey })
+        val resolved = buildFolderEntries(
+            folders = folders,
+            folderApps = emptyList(),
+            allApps = listOf(browser),
+            folderShortcuts = memberships,
+            shortcuts = allRows,
+            liveShortcuts = mapOf(octopus.shortcutKey to LiveShortcut(label = "Octopus")),
+        ).single()
+        assertEquals(listOf(octopusId), resolved.shortcuts.map { it.shortcut.shortcutId })
+    }
+
+    @Test
+    fun `saving a dragged shortcut into a folder downgrades its row and reload stays folder-only`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok")
+        val octopus = webShortcut("web-octopus", "Octopus")
+        repo.addHomeShortcut(grok)
+        repo.addHomeShortcut(octopus)
+        val folderId = repo.createFolder("singularity", emptyList(), "Folder")
+
+        val initialRows = db.homeShortcutDao().getAllOnce()
+        val draft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            shortcuts = initialRows,
+            folderShortcutsByFolderId = mapOf(folderId to emptyList()),
+        )
+        val folderIndex = draft.entries.indexOfFirst { it is HomeEditEntry.Folder }
+        val grokIndex = draft.entries.indexOfFirst {
+            it is HomeEditEntry.Shortcut && it.shortcut.shortcutId == "web-grok"
+        }
+        repo.saveHomeLayout(draft.mergeAppIntoFolder(grokIndex, folderIndex), "Folder")
+
+        val afterMoveRows = db.homeShortcutDao().getAllOnce()
+        assertEquals(2, afterMoveRows.size)
+        val storedGrok = afterMoveRows.first { it.shortcutId == "web-grok" }
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, storedGrok.resolvedPlacement)
+        assertEquals(
+            listOf(octopus.shortcutKey),
+            topLevelHomeShortcuts(afterMoveRows, folderDao.getAllFoldersOnce(), folderDao.getAllFolderShortcutsOnce())
+                .map { it.shortcutKey },
+        )
+        assertEquals(listOf("web-grok"), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+        val home = buildHomeEntries(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            allApps = listOf(browser),
+            shortcuts = afterMoveRows,
+            liveShortcuts = mapOf(
+                grok.shortcutKey to LiveShortcut(label = "Grok"),
+                octopus.shortcutKey to LiveShortcut(label = "Octopus"),
+            ),
+            folderShortcuts = folderDao.getAllFolderShortcutsOnce(),
+        )
+        assertEquals(listOf("web-octopus"), home.filterIsInstance<HomeEntry.Shortcut>().map { it.shortcut.shortcutId })
+        assertEquals(
+            listOf("web-grok"),
+            home.filterIsInstance<HomeEntry.Folder>().single().shortcuts.map { it.shortcut.shortcutId },
+        )
+
+        // Reload from storage: the folder member is not a top-level entry and saving again is stable.
+        val reloadedRows = db.homeShortcutDao().getAllOnce()
+        val membershipRows = folderDao.getAllFolderShortcutsOnce()
+        val reloaded = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            shortcuts = reloadedRows,
+            folderShortcutsByFolderId = membershipRows.groupBy { it.folderId },
+        )
+        assertEquals(
+            listOf("shortcut:app.vanadium.browser|0|web-octopus", "folder:$folderId"),
+            reloaded.entries.map { it.stableKey },
+        )
+        repo.saveHomeLayout(reloaded, "Folder")
+        assertEquals(2, db.homeShortcutDao().getAllOnce().size)
+        assertEquals(listOf("web-grok"), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+
+        // Removing the top-level shortcut from Settings deletes only its row; the folder member stays.
+        val octopusIndex = reloaded.entries.indexOfFirst {
+            it is HomeEditEntry.Shortcut && it.shortcut.shortcutId == "web-octopus"
+        }
+        repo.saveHomeLayout(reloaded.removeEntry(octopusIndex), "Folder")
+        assertEquals(
+            listOf("web-grok"),
+            db.homeShortcutDao().getAllOnce().map { it.shortcutId },
+        )
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
+    }
+
+    @Test
+    fun `removing a shortcut from a Home folder deletes its folder-only row and never creates a top-level duplicate`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok")
+        val folderId = repo.createFolder("singularity", emptyList(), "Folder")
+        repo.addHomeShortcut(grok)
+        repo.setFolderShortcuts(
+            folderId,
+            listOf(FolderShortcut(folderId, 0, browser.packageName, "web-grok", "0")),
+        )
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
+
+        repo.setFolderShortcuts(folderId, emptyList())
+        assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
+        assertTrue(folderDao.getShortcutsForFolder(folderId).isEmpty())
+
+        // Even a row left promoted to HOME by the old bug is cleaned up when its folder membership goes.
+        repo.addHomeShortcut(grok)
+        repo.setFolderShortcuts(
+            folderId,
+            listOf(FolderShortcut(folderId, 0, browser.packageName, "web-grok", "0")),
+        )
+        db.homeShortcutDao().updatePlacement(browser.packageName, "web-grok", "0", ShortcutPlacement.HOME.id)
+        repo.setFolderShortcuts(folderId, emptyList())
+        assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
     }
 
     @Test

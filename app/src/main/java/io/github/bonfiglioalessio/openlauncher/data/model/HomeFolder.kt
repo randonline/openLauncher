@@ -319,6 +319,38 @@ fun buildFolderEntries(
     }
 }
 
+/** Keys of shortcuts that belong to a folder shown on Home (their folder row is their Home entry). */
+internal fun homeFolderShortcutKeys(
+    folders: List<HomeFolder>,
+    folderShortcuts: List<FolderShortcut>,
+): Set<String> {
+    if (folderShortcuts.isEmpty()) return emptySet()
+    val homeFolderIds = folders.filter { it.isOnHome }.mapTo(HashSet()) { it.id }
+    return folderShortcuts
+        .asSequence()
+        .filter { it.folderId in homeFolderIds }
+        .mapTo(HashSet()) { it.shortcutKey }
+}
+
+/**
+ * Shortcuts shown at top level on Home: [HomeShortcut.isOnHome] rows that are not already members
+ * of a Home folder. Legacy/promoted folder-member rows keep their single row but never duplicate
+ * at top level; drawer-only folders do not hide a Home shortcut.
+ */
+fun topLevelHomeShortcuts(
+    shortcuts: List<HomeShortcut>,
+    folders: List<HomeFolder>,
+    folderShortcuts: List<FolderShortcut>,
+): List<HomeShortcut> {
+    val inHomeFolder = homeFolderShortcutKeys(folders, folderShortcuts)
+    val seen = HashSet<String>(shortcuts.size)
+    return shortcuts.filter { shortcut ->
+        shortcut.isOnHome &&
+            shortcut.shortcutKey !in inHomeFolder &&
+            seen.add(shortcut.shortcutKey)
+    }
+}
+
 fun buildHomeEntries(
     favorites: List<FavoriteApp>,
     folders: List<HomeFolder>,
@@ -361,8 +393,9 @@ fun buildHomeEntries(
         liveShortcuts = liveShortcuts,
     )
 
+    val hiddenByHomeFolder = homeFolderShortcutKeys(folders, folderShortcuts)
     val shortcutEntries = resolveShortcutEntries(
-        shortcuts = shortcuts.filter { it.isOnHome },
+        shortcuts = shortcuts.filter { it.isOnHome && it.shortcutKey !in hiddenByHomeFolder },
         allApps = allApps,
         liveShortcuts = liveShortcuts,
     )
