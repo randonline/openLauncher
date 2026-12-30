@@ -289,6 +289,13 @@ class HomeViewModel internal constructor(
     val homeShortcuts: StateFlow<List<HomeShortcut>> = (shortcutRepository?.shortcuts ?: flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** Top-level and folder-member shortcut rows, read atomically from the shortcut tables. */
+    val allShortcutRows: StateFlow<List<HomeShortcut>> = (
+        folderRepository?.observeAllShortcutRows()
+            ?: shortcutRepository?.shortcuts
+            ?: flowOf(emptyList())
+        ).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val homeShortcutKeys: StateFlow<Set<String>> = homeShortcuts
         .map { rows -> rows.mapTo(HashSet()) { it.shortcutKey } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -306,16 +313,37 @@ class HomeViewModel internal constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    /** Live label/state of the stored shortcuts; null until read, or when the system cannot be asked. */
+    /** Top-level and folder-member shortcuts merged with any legacy membership rows. */
+    private val renderableShortcutRows: StateFlow<List<HomeShortcut>> = combine(
+        allShortcutRows,
+        folderShortcuts,
+    ) { rows, memberships ->
+        if (memberships.isEmpty()) {
+            rows
+        } else {
+            val merged = if (folderRepository != null) {
+                folderRepository.mergeShortcutRowsWithFolderMemberships(rows, memberships)
+            } else {
+                rows
+            }
+            merged.distinctBy { it.shortcutKey }
+        }
+    }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Live label/state of every renderable shortcut row (top-level and folder members). The live
+     * query only needs the rows that can be drawn: combined rows are a superset of home_shortcuts.
+     */
     private val liveShortcuts: StateFlow<Map<String, LiveShortcut>?> = combine(
-        homeShortcuts,
+        renderableShortcutRows,
         shortcutRepository?.changes ?: flowOf(0),
     ) { rows, _ -> shortcutRepository?.liveShortcuts(rows) }
         .flowOn(ioDispatcher)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val allResolvedShortcuts: StateFlow<List<HomeEntry.Shortcut>> = combine(
-        homeShortcuts,
+        allShortcutRows,
         labeledApps,
         liveShortcuts,
     ) { rows, apps, live ->
@@ -331,7 +359,7 @@ class HomeViewModel internal constructor(
         allFolderApps,
         labeledApps,
         folderShortcuts,
-        combine(homeShortcuts, liveShortcuts) { rows, live -> rows to live },
+        combine(renderableShortcutRows, liveShortcuts) { rows, live -> rows to live },
     ) { folderList, fApps, apps, fShortcuts, (shortcutRows, live) ->
         if (folderList.isEmpty()) emptyList()
         else buildFolderEntries(folderList, fApps, apps, fShortcuts, shortcutRows, live)
@@ -388,7 +416,7 @@ class HomeViewModel internal constructor(
         folders,
         allFolderApps,
         labeledApps,
-        combine(homeShortcuts, liveShortcuts, folderShortcuts) { rows, live, fShortcuts ->
+        combine(renderableShortcutRows, liveShortcuts, folderShortcuts) { rows, live, fShortcuts ->
             Triple(rows, live, fShortcuts)
         },
     ) { favs, folderList, fApps, apps, (shortcutRows, live, fShortcuts) ->

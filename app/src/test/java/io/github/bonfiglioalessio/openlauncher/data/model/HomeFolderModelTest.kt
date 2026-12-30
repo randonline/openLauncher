@@ -280,4 +280,35 @@ class HomeFolderModelTest {
         assertEquals(listOf(0L, 10L), entry.shortcuts.map { it.app.userSerialNumber })
         assertEquals(2, entry.shortcuts.map { it.stableKey }.toSet().size)
     }
+
+    @Test
+    fun `buildFolderEntries resolves folder-only membership without a home_shortcuts row`() {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val folder = HomeFolder(id = 1L, name = "AI", position = 0)
+        val folderShortcuts = listOf(
+            FolderShortcut(1L, 0, "app.vanadium.browser", "web-grok", "0"),
+        )
+        val folderOnly = HomeShortcut(
+            position = 0,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-grok",
+            label = "",
+            userHandleString = "0",
+            placement = ShortcutPlacement.FOLDER_ONLY.id,
+        )
+        val live = mapOf(
+            homeShortcutKey("app.vanadium.browser", "0", "web-grok") to LiveShortcut(label = "Grok"),
+        )
+        val entry = buildFolderEntries(
+            folders = listOf(folder),
+            folderApps = emptyList(),
+            allApps = listOf(browser),
+            folderShortcuts = folderShortcuts,
+            shortcuts = listOf(folderOnly),
+            liveShortcuts = live,
+        ).single()
+        assertEquals(listOf("web-grok"), entry.shortcuts.map { it.shortcut.shortcutId })
+        assertEquals(listOf("Grok"), entry.shortcuts.map { it.label })
+        assertTrue(entry.apps.isEmpty())
+    }
 }
