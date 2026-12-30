@@ -755,8 +755,8 @@ fun EditFolderSheet(
             EditFolderView.APP_PICKER -> {
             var pickerQuery by remember { mutableStateOf("") }
             // Selected members are tracked by memberKey so shortcuts and their owning apps do not collide.
-            var selectedKeys by remember(showingPicker) {
-                mutableStateOf(folderAppsList.mapTo(HashSet()) { it.memberKey })
+            var selectedKeys: Set<String> by remember(showingPicker) {
+                mutableStateOf(folderAppsList.mapTo(HashSet<String>()) { it.memberKey })
             }
 
             val normalizedQuery = remember(pickerQuery) { normalizeAppLabel(pickerQuery.trim()) }

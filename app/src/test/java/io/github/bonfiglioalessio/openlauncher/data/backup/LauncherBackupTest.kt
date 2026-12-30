@@ -743,7 +743,7 @@ class LauncherBackupTest {
             ),
             members.map { it.memberKey },
         )
-        assertEquals(listOf("Vanadium", "Grok", "Octopus"), members.map { it.displayName })
+        assertEquals(listOf("Browser", "Grok", "Octopus"), members.map { it.displayName })
     }
 
     @Test

@@ -90,8 +90,9 @@ private fun FolderShortcutRow(
         )
     } else {
         val overlayText = LocalOverlayText.current
-        val labelStyle = remember(MaterialTheme.typography, overlayText) {
-            MaterialTheme.typography.bodyLarge.copy(shadow = overlayText.shadow)
+        val bodyLarge = MaterialTheme.typography.bodyLarge
+        val labelStyle = remember(bodyLarge, overlayText) {
+            bodyLarge.copy(shadow = overlayText.shadow)
         }
         Row(
             modifier = Modifier
@@ -297,6 +298,7 @@ fun FolderPopupSheet(
                 isPopupStyle -> 380.dp
                 else -> 420.dp
             }
+            val shortcutUnavailable = stringResource(R.string.shortcut_unavailable)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -308,7 +310,7 @@ fun FolderPopupSheet(
                 ) { item ->
                     FolderShortcutRow(
                         item = item,
-                        onClick = { onShortcutClick(item, stringResource(R.string.shortcut_unavailable)) },
+                        onClick = { onShortcutClick(item, shortcutUnavailable) },
                         onLongClick = { onShortcutLongClick(item) },
                     )
                 }

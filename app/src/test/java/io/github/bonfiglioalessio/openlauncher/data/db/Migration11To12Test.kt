@@ -144,7 +144,7 @@ class Migration11To12Test {
             )
             socialApps.forEach { row ->
                 assertEquals("", row.shortcutId)
-                assertEquals("0", row.userHandleString)
+                assertEquals(if (row.packageName == "com.work.docs") "10" else "0", row.userHandleString)
             }
             val workApps = roomDb.folderDao().getAppsForFolder(2L)
             assertEquals(1, workApps.size)
@@ -159,7 +159,7 @@ class Migration11To12Test {
             val after = roomDb.folderDao().getAppsForFolder(1L)
             assertEquals(4, after.size)
             assertEquals(
-                listOf("com.whatsapp|0", "com.work.docs|0", "com.vanadium.browser|0|web-grok", "com.vanadium.browser|0|web-octopus"),
+                listOf("com.whatsapp|0", "com.work.docs|10", "com.vanadium.browser|0|web-grok", "com.vanadium.browser|0|web-octopus"),
                 after.map { it.memberKey },
             )
             // Deleting the plain app of a package leaves shortcut members alone.
