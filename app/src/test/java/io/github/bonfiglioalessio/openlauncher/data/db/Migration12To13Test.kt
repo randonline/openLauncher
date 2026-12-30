@@ -17,7 +17,11 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class Migration12To13Test {
 
-    private fun createV12Database(dbName: String, personalSchema: Boolean): SupportSQLiteDatabase {
+    private fun createV12Database(
+        dbName: String,
+        personalSchema: Boolean,
+        oldHomeShortcuts: Boolean = false,
+    ): SupportSQLiteDatabase {
         val context = RuntimeEnvironment.getApplication()
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -87,13 +91,22 @@ class Migration12To13Test {
                             db.execSQL("CREATE INDEX index_folder_shortcuts_folderId ON folder_shortcuts(folderId)")
                         }
                         db.execSQL("CREATE INDEX index_folder_apps_folderId ON folder_apps(folderId)")
-                        db.execSQL(
-                            "CREATE TABLE home_shortcuts (position INTEGER NOT NULL, packageName TEXT NOT NULL, " +
-                                "shortcutId TEXT NOT NULL, label TEXT NOT NULL, " +
-                                "userHandleString TEXT NOT NULL DEFAULT '0', placement TEXT NOT NULL DEFAULT 'home', " +
-                                "customLabel TEXT, customIcon TEXT, " +
-                                "PRIMARY KEY(packageName, shortcutId, userHandleString))"
-                        )
+                        if (oldHomeShortcuts) {
+                            db.execSQL(
+                                "CREATE TABLE home_shortcuts (position INTEGER NOT NULL, packageName TEXT NOT NULL, " +
+                                    "shortcutId TEXT NOT NULL, label TEXT NOT NULL, " +
+                                    "userHandleString TEXT NOT NULL DEFAULT '0', " +
+                                    "PRIMARY KEY(packageName, shortcutId, userHandleString))"
+                            )
+                        } else {
+                            db.execSQL(
+                                "CREATE TABLE home_shortcuts (position INTEGER NOT NULL, packageName TEXT NOT NULL, " +
+                                    "shortcutId TEXT NOT NULL, label TEXT NOT NULL, " +
+                                    "userHandleString TEXT NOT NULL DEFAULT '0', placement TEXT NOT NULL DEFAULT 'home', " +
+                                    "customLabel TEXT, customIcon TEXT, " +
+                                    "PRIMARY KEY(packageName, shortcutId, userHandleString))"
+                            )
+                        }
                     }
 
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
@@ -222,6 +235,77 @@ class Migration12To13Test {
             assertEquals("Only In Folder", folderOnly.label)
             assertEquals(ShortcutPlacement.FOLDER_ONLY, folderOnly.resolvedPlacement)
             assertNull(folderOnly.customLabel)
+        } finally {
+            roomDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `migrate personal v12 with old home_shortcuts adds missing columns before moving folder shortcuts`() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val dbName = "migration_12_13_personal_old_home_shortcuts_${System.nanoTime()}.db"
+        val rawDb = createV12Database(dbName, personalSchema = true, oldHomeShortcuts = true)
+        rawDb.execSQL(
+            "INSERT INTO favorite_apps (position, packageName, activityClassName, displayName, userHandleString) " +
+                "VALUES (0, 'com.favorite', NULL, 'Favorite', '0')"
+        )
+        rawDb.execSQL("INSERT INTO home_folders (id, name, position, placement) VALUES (1, 'Web', 0, 'home')")
+        rawDb.execSQL(
+            "INSERT INTO home_shortcuts (position, packageName, shortcutId, label, userHandleString) " +
+                "VALUES (1, 'com.android.chrome', 'pwa_existing', 'Docs', '0')"
+        )
+        rawDb.execSQL(
+            "INSERT INTO home_shortcuts (position, packageName, shortcutId, label, userHandleString) " +
+                "VALUES (2, 'com.android.chrome', 'pwa_only', 'Only In Folder', '0')"
+        )
+        rawDb.execSQL(
+            "INSERT INTO folder_apps (folderId, position, packageName, activityClassName, displayName, userHandleString, shortcutId) " +
+                "VALUES (1, 0, 'com.whatsapp', 'com.whatsapp.Main', 'WhatsApp', '0', '')"
+        )
+        rawDb.execSQL(
+            "INSERT INTO folder_apps (folderId, position, packageName, activityClassName, displayName, userHandleString, shortcutId) " +
+                "VALUES (1, 1, 'com.android.chrome', NULL, 'Docs', '0', 'pwa_existing')"
+        )
+        rawDb.execSQL(
+            "INSERT INTO folder_apps (folderId, position, packageName, activityClassName, displayName, userHandleString, shortcutId) " +
+                "VALUES (1, 2, 'com.android.chrome', NULL, 'Only In Folder', '0', 'pwa_only')"
+        )
+        // Another folder-only shortcut has no home_shortcuts row at all.
+        rawDb.execSQL(
+            "INSERT INTO folder_apps (folderId, position, packageName, activityClassName, displayName, userHandleString, shortcutId) " +
+                "VALUES (1, 3, 'com.android.chrome', NULL, 'Synthesized', '0', 'pwa_missing')"
+        )
+        rawDb.close()
+
+        val roomDb = Room.databaseBuilder(context, OpenLauncherDatabase::class.java, dbName)
+            .addMigrations(MIGRATION_12_13)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            assertEquals(listOf("Favorite"), roomDb.favoriteDao().getAllFavoritesOnce().map { it.displayName })
+            assertEquals(listOf("Web"), roomDb.folderDao().getAllFoldersOnce().map { it.name })
+            assertEquals(
+                listOf("com.whatsapp"),
+                roomDb.folderDao().getAppsForFolder(1L).map { it.packageName },
+            )
+            assertEquals(
+                listOf("pwa_existing", "pwa_only", "pwa_missing"),
+                roomDb.folderDao().getAllFolderShortcutsOnce().map { it.shortcutId },
+            )
+
+            val shortcuts = roomDb.homeShortcutDao().getAllOnce().associateBy { it.shortcutId }
+            assertEquals(setOf("pwa_existing", "pwa_only", "pwa_missing"), shortcuts.keys)
+            val existing = shortcuts.getValue("pwa_existing")
+            assertEquals("Docs", existing.label)
+            assertEquals(ShortcutPlacement.HOME, existing.resolvedPlacement)
+            assertNull(existing.customLabel)
+            assertNull(existing.customIcon)
+            assertEquals(ShortcutPlacement.HOME, shortcuts.getValue("pwa_only").resolvedPlacement)
+            val synthesized = shortcuts.getValue("pwa_missing")
+            assertEquals("Synthesized", synthesized.label)
+            assertEquals(ShortcutPlacement.FOLDER_ONLY, synthesized.resolvedPlacement)
         } finally {
             roomDb.close()
             context.deleteDatabase(dbName)

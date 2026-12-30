@@ -199,14 +199,26 @@ private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Bool
  * Normalizes the two v12 schemas that exist in the wild to the upstream `folder_shortcuts` layout.
  *
  * - Upstream v12 already has `folder_shortcuts` and a `folder_apps` table without `shortcutId`.
- * - The personal integration v12 kept shortcut members inside `folder_apps.shortcutId` and had no
- *   `folder_shortcuts` table. Those rows move to `folder_shortcuts` (and get a `home_shortcuts` row
- *   if the personal build had removed it for a folder-only member), while plain folder apps are
- *   rebuilt into the upstream table shape.
+ * - The personal integration v12 kept shortcut members inside `folder_apps.shortcutId`, had no
+ *   `folder_shortcuts` table, and some installed builds still had the older `home_shortcuts` table
+ *   without `placement`/`customLabel`/`customIcon`. Those columns are added with the same defaults
+ *   as [MIGRATION_11_12] before shortcut rows are moved to `folder_shortcuts` (and get a
+ *   `home_shortcuts` row if the personal build had removed it for a folder-only member), while
+ *   plain folder apps are rebuilt into the upstream table shape.
  */
 val MIGRATION_12_13 = object : Migration(12, 13) {
     override fun migrate(db: SupportSQLiteDatabase) {
         if (!db.hasColumn("folder_apps", "shortcutId")) return
+
+        if (!db.hasColumn("home_shortcuts", "placement")) {
+            db.execSQL("ALTER TABLE home_shortcuts ADD COLUMN placement TEXT NOT NULL DEFAULT 'home'")
+        }
+        if (!db.hasColumn("home_shortcuts", "customLabel")) {
+            db.execSQL("ALTER TABLE home_shortcuts ADD COLUMN customLabel TEXT")
+        }
+        if (!db.hasColumn("home_shortcuts", "customIcon")) {
+            db.execSQL("ALTER TABLE home_shortcuts ADD COLUMN customIcon TEXT")
+        }
 
         db.execSQL(
             """
