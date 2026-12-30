@@ -7,6 +7,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_10_11
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_11_12
+import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_12_13
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -90,7 +91,7 @@ class Migration10To11Test {
         helper.close()
 
         val roomDb = Room.databaseBuilder(context, OpenLauncherDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_10_11, MIGRATION_11_12)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
             .allowMainThreadQueries()
             .build()
 

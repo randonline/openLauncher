@@ -182,6 +182,98 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean =
+    query("PRAGMA table_info($table)").use { cursor ->
+        val nameIndex = cursor.getColumnIndex("name")
+        var found = false
+        while (nameIndex >= 0 && cursor.moveToNext()) {
+            if (cursor.getString(nameIndex) == column) {
+                found = true
+                break
+            }
+        }
+        found
+    }
+
+/**
+ * Normalizes the two v12 schemas that exist in the wild to the upstream `folder_shortcuts` layout.
+ *
+ * - Upstream v12 already has `folder_shortcuts` and a `folder_apps` table without `shortcutId`.
+ * - The personal integration v12 kept shortcut members inside `folder_apps.shortcutId` and had no
+ *   `folder_shortcuts` table. Those rows move to `folder_shortcuts` (and get a `home_shortcuts` row
+ *   if the personal build had removed it for a folder-only member), while plain folder apps are
+ *   rebuilt into the upstream table shape.
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        if (!db.hasColumn("folder_apps", "shortcutId")) return
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS folder_shortcuts (
+                folderId INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                packageName TEXT NOT NULL,
+                shortcutId TEXT NOT NULL,
+                userHandleString TEXT NOT NULL DEFAULT '0',
+                PRIMARY KEY(folderId, packageName, shortcutId, userHandleString)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_folder_shortcuts_folderId ON folder_shortcuts(folderId)")
+
+        db.execSQL(
+            """
+            INSERT OR IGNORE INTO home_shortcuts (
+                position, packageName, shortcutId, label, userHandleString,
+                placement, customLabel, customIcon
+            )
+            SELECT position, packageName, shortcutId, displayName, userHandleString,
+                   'folder_only', NULL, NULL
+            FROM folder_apps
+            WHERE shortcutId != ''
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO folder_shortcuts (
+                folderId, position, packageName, shortcutId, userHandleString
+            )
+            SELECT folderId, position, packageName, shortcutId, userHandleString
+            FROM folder_apps
+            WHERE shortcutId != ''
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS folder_apps_new (
+                folderId INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                packageName TEXT NOT NULL,
+                activityClassName TEXT,
+                displayName TEXT NOT NULL,
+                userHandleString TEXT NOT NULL DEFAULT '0',
+                PRIMARY KEY(folderId, packageName, userHandleString)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO folder_apps_new (
+                folderId, position, packageName, activityClassName, displayName, userHandleString
+            )
+            SELECT folderId, position, packageName, activityClassName, displayName, userHandleString
+            FROM folder_apps
+            WHERE shortcutId = ''
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE IF EXISTS folder_apps")
+        db.execSQL("ALTER TABLE folder_apps_new RENAME TO folder_apps")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_folder_apps_folderId ON folder_apps(folderId)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
@@ -202,8 +294,8 @@ object AppModule {
                 MIGRATION_9_10,
                 MIGRATION_10_11,
                 MIGRATION_11_12,
+                MIGRATION_12_13,
             )
-            .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
     }
 
