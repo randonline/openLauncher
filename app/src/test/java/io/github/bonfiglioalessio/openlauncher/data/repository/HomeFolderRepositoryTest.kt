@@ -9,12 +9,18 @@ import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.LiveShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
+import io.github.bonfiglioalessio.openlauncher.data.model.buildFolderEntries
+import io.github.bonfiglioalessio.openlauncher.data.model.buildHomeEntries
 import io.github.bonfiglioalessio.openlauncher.ui.home.HomeEditDraft
 import io.github.bonfiglioalessio.openlauncher.ui.home.HomeEditEntry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -423,6 +429,91 @@ class HomeFolderRepositoryTest {
 
         val removedFromReplace = repo.replaceHomeLayout(emptyList(), emptyList())
         assertEquals(listOf(104), removedFromReplace)
+    }
+
+    @Test
+    fun `browser web app shortcuts moved and saved into a folder stay in observed rows and resolve on Home`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grokId = "3d254311-1111-4111-8111-111111111111"
+        val octopusId = "c233490c-2222-4222-8222-222222222222"
+        val grok = HomeShortcut(
+            position = 0,
+            packageName = browser.packageName,
+            shortcutId = grokId,
+            label = "Grok",
+            userHandleString = "0",
+        )
+        val octopus = HomeShortcut(
+            position = 1,
+            packageName = browser.packageName,
+            shortcutId = octopusId,
+            label = "Octopus",
+            userHandleString = "0",
+        )
+        repo.addHomeShortcut(grok)
+        repo.addHomeShortcut(octopus)
+        val folderId = repo.createFolder("AI", listOf(browser), "Folder")
+
+        // Move one shortcut through Add to Folder, then save both through the folder editor.
+        val storedGrok = db.homeShortcutDao().getAllOnce().first { it.shortcutId == grokId }
+        assertTrue(repo.toggleShortcutInFolder(storedGrok, folderId))
+        repo.setFolderShortcuts(
+            folderId = folderId,
+            shortcuts = listOf(
+                FolderShortcut(folderId, 0, browser.packageName, grokId, "0"),
+                FolderShortcut(folderId, 1, browser.packageName, octopusId, "0"),
+            ),
+        )
+
+        // Saving the Home layout must keep the folder members and their observed shortcut rows.
+        val draft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            shortcuts = db.homeShortcutDao().getAllOnce().filter { it.isOnHome },
+        )
+        repo.saveHomeLayout(draft, "Folder")
+
+        val observedShortcuts = repo.observeAllShortcutRows().first()
+        assertEquals(
+            listOf(grok.shortcutKey, octopus.shortcutKey).sorted(),
+            observedShortcuts.map { it.shortcutKey }.sorted(),
+        )
+        assertEquals(listOf("0", "0"), observedShortcuts.map { it.userSerial })
+        assertEquals(listOf(grokId, octopusId), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+
+        // The Home folder model resolves both shortcut members (icons, labels, owner app).
+        val folders = folderDao.getAllFoldersOnce()
+        val folderApps = folderDao.getAllFolderAppsOnce()
+        val folderShortcuts = folderDao.getAllFolderShortcutsOnce()
+        val shortcutRows = repo.observeHomeShortcuts().first()
+        val live = mapOf(
+            grok.shortcutKey to LiveShortcut(label = "Grok"),
+            octopus.shortcutKey to LiveShortcut(label = "Octopus"),
+        )
+        val folderEntry = buildFolderEntries(
+            folders = folders,
+            folderApps = folderApps,
+            allApps = listOf(browser),
+            folderShortcuts = folderShortcuts,
+            shortcuts = shortcutRows,
+            liveShortcuts = live,
+        ).single()
+        assertEquals(folderId, folderEntry.id)
+        assertEquals(listOf(grokId, octopusId), folderEntry.shortcuts.map { it.shortcut.shortcutId })
+        assertEquals(listOf("Grok", "Octopus"), folderEntry.shortcuts.map { it.label })
+        assertTrue(folderEntry.shortcuts.all { it.app.appKey == browser.appKey })
+
+        val homeFolder = buildHomeEntries(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folders,
+            folderApps = folderApps,
+            allApps = listOf(browser),
+            shortcuts = shortcutRows,
+            liveShortcuts = live,
+            folderShortcuts = folderShortcuts,
+        ).filterIsInstance<HomeEntry.Folder>().single()
+        assertEquals(listOf(grokId, octopusId), homeFolder.shortcuts.map { it.shortcut.shortcutId })
     }
 
     @Test

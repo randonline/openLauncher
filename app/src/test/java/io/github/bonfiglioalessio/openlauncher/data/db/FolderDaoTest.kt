@@ -3,9 +3,17 @@ package io.github.bonfiglioalessio.openlauncher.data.db
 import androidx.room.Room
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
+import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -65,5 +73,51 @@ class FolderDaoTest {
         folderDao.deleteAllAppsInFolder(folderId)
         folderDao.deleteFolder(folderId)
         assertTrue(folderDao.observeAllFolders().first().isEmpty())
+    }
+
+    @Test
+    fun `combined shortcut rows query observes both top-level and folder_shortcuts changes`() = runBlocking {
+        val shortcutDao = db.homeShortcutDao()
+        val folderId = folderDao.insertFolder(HomeFolder(name = "AI", position = 0))
+        val topLevel = HomeShortcut(
+            position = 0,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-top",
+            label = "Top",
+            userHandleString = "0",
+        )
+        val folderShortcutKey = "app.vanadium.browser|0|web-grok"
+        val topLevelSeen = CompletableDeferred<Unit>()
+        val bothSeen = CompletableDeferred<List<String>>()
+        val job = launch(Dispatchers.Default) {
+            shortcutDao.observeAllWithFolderMembers().collect { rows ->
+                val keys = rows.map { it.shortcutKey }
+                if (topLevel.shortcutKey in keys && folderShortcutKey in keys) {
+                    bothSeen.complete(keys)
+                } else if (topLevel.shortcutKey in keys) {
+                    topLevelSeen.complete(Unit)
+                }
+            }
+        }
+        try {
+            shortcutDao.upsert(topLevel)
+            withTimeout(5_000) { topLevelSeen.await() }
+
+            folderDao.upsertFolderShortcuts(
+                listOf(
+                    FolderShortcut(
+                        folderId = folderId,
+                        position = 0,
+                        packageName = "app.vanadium.browser",
+                        shortcutId = "web-grok",
+                        userHandleString = "",
+                    )
+                )
+            )
+            val keys = withTimeout(5_000) { bothSeen.await() }
+            assertEquals(setOf(topLevel.shortcutKey, folderShortcutKey), keys.toSet())
+        } finally {
+            job.cancel()
+        }
     }
 }
