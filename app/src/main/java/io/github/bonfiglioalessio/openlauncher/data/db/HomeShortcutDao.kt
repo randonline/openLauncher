@@ -18,9 +18,9 @@ interface HomeShortcutDao {
      * a half-applied move (top-level row gone before the folder row appears), and the pinned-set
      * sync would then unpin the shortcut that was just moved into a folder.
      *
-     * In the Room v13 schema a folder member normally has both a `home_shortcuts` row and a
-     * `folder_shortcuts` membership row; the membership row is therefore only added here when no
-     * matching `home_shortcuts` row exists (e.g. legacy data), keeping one result per shortcut key.
+     * A folder member normally has both a `home_shortcuts` row and a `folder_shortcuts`
+     * membership row; the membership row is therefore only added here when no matching
+     * `home_shortcuts` row exists (e.g. legacy data), keeping one result per shortcut key.
      */
     @Query(
         "SELECT position, packageName, shortcutId, label, userHandleString, placement, customLabel, customIcon " +
