@@ -3,7 +3,7 @@ package io.github.bonfiglioalessio.openlauncher.data.model
 import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 
-/** Where a pinned shortcut is shown. Folder membership is stored in `folder_shortcuts`. */
+/** Where a pinned shortcut is shown. Folder membership is stored in `folder_apps.shortcutId`. */
 enum class ShortcutPlacement(val id: String) {
     HOME("home"),
     DRAWER("drawer"),

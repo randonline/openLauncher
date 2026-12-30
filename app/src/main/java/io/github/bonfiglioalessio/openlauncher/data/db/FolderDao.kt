@@ -5,7 +5,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
-import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import kotlinx.coroutines.flow.Flow
 
@@ -115,14 +114,9 @@ interface FolderDao {
     @Query("SELECT MAX(position) FROM home_folders")
     suspend fun maxFolderPosition(): Int?
 
+    /** Rows in folder_apps that are pinned shortcut members (folder_apps.shortcutId is set). */
     @Query("SELECT * FROM folder_apps WHERE shortcutId != '' ORDER BY folderId ASC, position ASC")
-    fun observeAllFolderShortcuts(): Flow<List<FolderShortcut>>
-
-    @Query("SELECT * FROM folder_apps WHERE folderId = :folderId AND shortcutId != '' ORDER BY position ASC")
-    suspend fun getShortcutsForFolder(folderId: Long): List<FolderShortcut>
-
-    @Query("SELECT * FROM folder_apps WHERE shortcutId != '' ORDER BY folderId ASC, position ASC")
-    suspend fun getAllFolderShortcutsOnce(): List<FolderShortcut>
+    suspend fun getAllFolderShortcutsOnce(): List<FolderApp>
 
     @Query(
         "DELETE FROM folder_apps WHERE packageName = :packageName AND shortcutId = :shortcutId " +

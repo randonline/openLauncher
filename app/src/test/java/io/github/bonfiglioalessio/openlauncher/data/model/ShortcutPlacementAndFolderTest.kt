@@ -72,16 +72,16 @@ class ShortcutPlacementAndFolderTest {
             placement = ShortcutPlacement.BOTH.id,
         )
         val folder = HomeFolder(id = 1L, name = "Web", position = 0)
-        val folderShortcuts = listOf(
-            FolderShortcut(folderId = 1L, position = 0, packageName = "com.android.chrome", shortcutId = "pwa_sheets"),
-            FolderShortcut(folderId = 1L, position = 1, packageName = "com.android.chrome", shortcutId = "pwa_docs"),
+        // Active schema: folder shortcut members live in folder_apps with shortcutId set.
+        val folderApps = listOf(
+            FolderApp(1L, 0, "com.android.chrome", null, "Sheets", "0", shortcutId = "pwa_sheets"),
+            FolderApp(1L, 1, "com.android.chrome", null, "Docs", "0", shortcutId = "pwa_docs"),
         )
 
         val entries = buildFolderEntries(
             folders = listOf(folder),
-            folderApps = emptyList(),
+            folderApps = folderApps,
             allApps = listOf(chrome),
-            folderShortcuts = folderShortcuts,
             shortcuts = listOf(docs, sheets),
         )
 
@@ -107,12 +107,11 @@ class ShortcutPlacementAndFolderTest {
         val entries = buildHomeEntries(
             favorites = emptyList(),
             folders = listOf(folder),
-            folderApps = emptyList(),
+            folderApps = listOf(
+                FolderApp(10L, 0, "com.android.chrome", null, "Folder Sc", "0", shortcutId = "s_folder"),
+            ),
             allApps = listOf(chrome),
             shortcuts = listOf(homeOnly, drawerOnly, folderOnly, both),
-            folderShortcuts = listOf(
-                FolderShortcut(folderId = 10L, position = 0, packageName = "com.android.chrome", shortcutId = "s_folder"),
-            ),
         )
 
         val topShortcuts = entries.filterIsInstance<HomeEntry.Shortcut>()

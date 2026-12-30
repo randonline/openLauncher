@@ -10,7 +10,6 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.MAX_CUSTOM_APP_LABEL_LENGTH
 import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
-import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
@@ -54,9 +53,6 @@ class HomeFolderRepository @Inject constructor(
             }
         }
     }
-
-    /** Shortcut members stored inside folders, as [FolderShortcut] rows (feature-branch API). */
-    fun observeAllFolderShortcuts(): Flow<List<FolderShortcut>> = folderDao.observeAllFolderShortcuts()
 
     suspend fun setShortcutPlacement(
         shortcut: HomeShortcut,
@@ -173,50 +169,6 @@ class HomeFolderRepository @Inject constructor(
                 }
                 true
             }
-        }
-
-    suspend fun setFolderShortcuts(folderId: Long, shortcuts: List<FolderShortcut>) =
-        database.withTransaction {
-            val folder = folderDao.getFolderById(folderId) ?: return@withTransaction
-            val storedByKey = shortcutDao.getAllOnce().associateBy { it.shortcutKey }
-            val seen = HashSet<String>(shortcuts.size)
-            val normalized = ArrayList<FolderApp>(shortcuts.size)
-            for (item in shortcuts) {
-                val stored = storedByKey[item.shortcutKey] ?: continue
-                if (!seen.add(stored.shortcutKey)) continue
-                normalized.add(
-                    FolderApp(
-                        folderId = folderId,
-                        position = normalized.size,
-                        packageName = stored.packageName,
-                        activityClassName = null,
-                        displayName = stored.label,
-                        userHandleString = stored.userSerial,
-                        shortcutId = stored.shortcutId,
-                    )
-                )
-            }
-            val retainedApps = folderDao.getAppsForFolder(folderId).filterNot { it.isShortcut }
-            folderDao.deleteAllAppsInFolder(folderId)
-            val allMembers = retainedApps + normalized
-            if (allMembers.isNotEmpty()) {
-                folderDao.upsertFolderApps(allMembers.mapIndexed { idx, it -> it.copy(position = idx) })
-                if (folder.isOnHome) {
-                    normalized.forEach { fs ->
-                        val stored = storedByKey[fs.memberKey] ?: return@forEach
-                        if (stored.isOnHome) {
-                            val nextPlacement = ShortcutPlacement.of(onHome = false, inDrawer = stored.isInDrawer)
-                            shortcutDao.updatePlacement(
-                                stored.packageName,
-                                stored.shortcutId,
-                                stored.userSerial,
-                                nextPlacement.id,
-                            )
-                        }
-                    }
-                }
-            }
-            pruneOrphanedFolderOnlyShortcutsInTx()
         }
 
     /** Next free Home position: favorites, folders and shortcuts share one ordering. */

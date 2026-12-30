@@ -26,7 +26,6 @@ import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
-import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
@@ -326,9 +325,6 @@ class HomeViewModel internal constructor(
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val folderShortcuts: StateFlow<List<FolderShortcut>> = (folderRepository?.observeAllFolderShortcuts() ?: flowOf(emptyList()))
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
     val folderIdsByShortcutKey: StateFlow<Map<String, Set<Long>>> = allFolderApps
         .map { rows ->
             val map = HashMap<String, MutableSet<Long>>()
@@ -347,8 +343,10 @@ class HomeViewModel internal constructor(
         allFolderApps,
         labeledApps,
         liveShortcuts,
-    ) { folderList, fApps, apps, live ->
-        if (folderList.isEmpty()) emptyList() else buildFolderEntries(folderList, fApps, apps, live)
+        homeShortcuts,
+    ) { folderList, fApps, apps, live, shortcutRows ->
+        if (folderList.isEmpty()) emptyList()
+        else buildFolderEntries(folderList, fApps, apps, live, shortcutRows)
     }
         .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -1020,13 +1018,6 @@ class HomeViewModel internal constructor(
         val repo = folderRepository ?: return
         viewModelScope.launch(ioDispatcher) {
             repo.createFolderWithShortcut(name, shortcut, fallbackName, placement)
-        }
-    }
-
-    fun setFolderShortcuts(folderId: Long, shortcuts: List<FolderShortcut>) {
-        val repo = folderRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            repo.setFolderShortcuts(folderId, shortcuts)
         }
     }
 

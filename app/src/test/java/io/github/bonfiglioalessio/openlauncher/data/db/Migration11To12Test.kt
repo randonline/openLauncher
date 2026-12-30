@@ -219,7 +219,9 @@ class Migration11To12Test {
             assertEquals(ShortcutPlacement.BOTH, updated.resolvedPlacement)
             assertEquals("My Docs", updated.customLabel)
             assertEquals("outline:FOLDER_FILES", updated.customIcon)
-            assertEquals(1, roomDb.folderDao().getAllFolderShortcutsOnce().size)
+            val folderShortcutRows = roomDb.folderDao().getAllFolderShortcutsOnce()
+            assertEquals(1, folderShortcutRows.size)
+            assertEquals("com.android.chrome|0|pwa_1", folderShortcutRows.single().memberKey)
         } finally {
             roomDb.close()
             context.deleteDatabase(dbName)

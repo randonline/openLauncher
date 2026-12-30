@@ -135,19 +135,6 @@ data class FolderApp(
 }
 
 @Immutable
-data class FolderShortcut(
-    val folderId: Long,
-    val position: Int,
-    val packageName: String,
-    val shortcutId: String,
-    val userHandleString: String = "0",
-) {
-    val userSerial: String get() = userHandleString.ifBlank { "0" }
-    val appKey: String get() = "$packageName|$userSerial"
-    val shortcutKey: String get() = homeShortcutKey(packageName, userSerial, shortcutId)
-}
-
-@Immutable
 sealed interface HomeEntry {
     val position: Int
     val stableKey: String
@@ -274,7 +261,7 @@ fun buildFolderEntries(
     allApps: List<AppInfo>,
     /** Shortcuts the system still knows, by [HomeShortcut.shortcutKey]; null when it cannot be asked. */
     liveShortcuts: Map<String, LiveShortcut>? = null,
-    folderShortcuts: List<FolderShortcut> = emptyList(),
+    /** Stored home_shortcuts rows, so custom labels/icons on folder members stay in effect. */
     shortcuts: List<HomeShortcut> = emptyList(),
 ): List<HomeEntry.Folder> {
     val appsByKey = HashMap<String, AppInfo>(allApps.size)
@@ -290,14 +277,7 @@ fun buildFolderEntries(
     val groupedFolderApps = folderApps
         .sortedBy { it.position }
         .groupBy { it.folderId }
-    val resolvedShortcutsByKey = if (folderShortcuts.isEmpty() || shortcuts.isEmpty()) {
-        emptyMap()
-    } else {
-        resolveShortcutEntries(shortcuts, allApps, liveShortcuts).associateBy { it.shortcut.shortcutKey }
-    }
-    val groupedFolderShortcuts = folderShortcuts
-        .sortedBy { it.position }
-        .groupBy { it.folderId }
+    val storedShortcutsByKey = shortcuts.associateBy { it.shortcutKey }
 
     return folders.map { folder ->
         val rawFolderApps = groupedFolderApps[folder.id].orEmpty()
@@ -319,40 +299,30 @@ fun buildFolderEntries(
                 }
             } else {
                 if (!seenInFolder.add(entry.memberKey)) continue
-                val shortcut = folderAppToShortcut(entry)
+                val shortcut = storedShortcutsByKey[entry.memberKey] ?: folderAppToShortcut(entry)
                 val live = if (liveShortcuts != null) liveShortcuts[shortcut.shortcutKey] ?: continue else null
+                val systemLabel = live?.label?.takeIf { it.isNotBlank() } ?: shortcut.label
+                val label = shortcut.customLabel?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: live?.label?.takeIf { it.isNotBlank() }
+                    ?: entry.displayName
                 resolvedShortcuts.add(
                     HomeEntry.ShortcutItem(
                         shortcut = shortcut,
                         app = owner,
-                        label = live?.label?.takeIf { it.isNotBlank() } ?: entry.displayName,
+                        label = label,
                         isEnabled = live?.isEnabled ?: true,
                         disabledMessage = live?.disabledMessage,
+                        systemLabel = systemLabel,
                     )
                 )
             }
-        }
-        val rawFolderShortcuts = groupedFolderShortcuts[folder.id].orEmpty()
-        for (fs in rawFolderShortcuts) {
-            val resolved = resolvedShortcutsByKey[fs.shortcutKey] ?: continue
-            if (!seenInFolder.add(fs.shortcutKey)) continue
-            resolvedShortcuts.add(
-                HomeEntry.ShortcutItem(
-                    shortcut = resolved.shortcut,
-                    app = resolved.app,
-                    label = resolved.label,
-                    isEnabled = resolved.isEnabled,
-                    disabledMessage = resolved.disabledMessage,
-                    systemLabel = resolved.systemLabel,
-                )
-            )
         }
         HomeEntry.Folder(
             id = folder.id,
             name = folder.name,
             position = folder.position,
             apps = resolvedInFolder,
-            totalStoredCount = rawFolderApps.size + rawFolderShortcuts.size,
+            totalStoredCount = rawFolderApps.size,
             customIcon = folder.customIcon,
             widget = folder.storedWidget,
             widgetHeight = folder.resolvedWidgetHeight,
@@ -369,7 +339,6 @@ fun buildHomeEntries(
     shortcuts: List<HomeShortcut> = emptyList(),
     /** Shortcuts the system still knows, by [HomeShortcut.shortcutKey]; null when it cannot be asked. */
     liveShortcuts: Map<String, LiveShortcut>? = null,
-    folderShortcuts: List<FolderShortcut> = emptyList(),
 ): List<HomeEntry> {
     val appsByKey = HashMap<String, AppInfo>(allApps.size)
     val personalByPackage = HashMap<String, AppInfo>(allApps.size)
@@ -398,9 +367,8 @@ fun buildHomeEntries(
         folders = folders.filter { it.isOnHome },
         folderApps = folderApps,
         allApps = allApps,
-        folderShortcuts = folderShortcuts,
-        shortcuts = shortcuts,
         liveShortcuts = liveShortcuts,
+        shortcuts = shortcuts,
     )
 
     val seenShortcutKeys = HashSet<String>(shortcuts.size)
