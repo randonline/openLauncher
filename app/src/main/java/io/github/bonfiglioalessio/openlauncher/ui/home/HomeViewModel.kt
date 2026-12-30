@@ -32,6 +32,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.LiveShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.homeShortcutKey
+import io.github.bonfiglioalessio.openlauncher.data.model.topLevelHomeShortcuts
 import io.github.bonfiglioalessio.openlauncher.data.model.PrivateSpaceState
 import io.github.bonfiglioalessio.openlauncher.data.model.QuickChip
 import io.github.bonfiglioalessio.openlauncher.data.model.RailEntry
@@ -296,12 +297,18 @@ class HomeViewModel internal constructor(
             ?: flowOf(emptyList())
         ).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val homeShortcutKeys: StateFlow<Set<String>> = homeShortcuts
-        .map { rows -> rows.mapTo(HashSet()) { it.shortcutKey } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
-
     val folderShortcuts: StateFlow<List<FolderShortcut>> = (folderRepository?.observeAllFolderShortcuts() ?: flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Keys shown at top level on Home, so folder-only members are not treated as top-level pins. */
+    val homeShortcutKeys: StateFlow<Set<String>> = combine(
+        homeShortcuts,
+        folders,
+        folderShortcuts,
+    ) { rows, folderList, memberships ->
+        topLevelHomeShortcuts(rows, folderList, memberships).mapTo(HashSet()) { it.shortcutKey }
+    }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     val folderIdsByShortcutKey: StateFlow<Map<String, Set<Long>>> = folderShortcuts
         .map { rows ->

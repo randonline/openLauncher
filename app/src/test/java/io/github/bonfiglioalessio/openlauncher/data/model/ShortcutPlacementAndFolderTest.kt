@@ -122,6 +122,57 @@ class ShortcutPlacementAndFolderTest {
     }
 
     @Test
+    fun `a Home folder membership hides a stale top-level row while a drawer folder does not`() {
+        val chrome = app("com.android.chrome", "Chrome")
+        val folderOnly = HomeShortcut(
+            0,
+            "com.android.chrome",
+            "s_folder",
+            "Folder Sc",
+            placement = ShortcutPlacement.HOME.id,
+        )
+        val drawerMember = HomeShortcut(
+            1,
+            "com.android.chrome",
+            "s_drawer_member",
+            "Drawer Member",
+            placement = ShortcutPlacement.HOME.id,
+        )
+        val homeFolder = HomeFolder(id = 1L, name = "Home", position = 0)
+        val drawerFolder = HomeFolder(
+            id = 2L,
+            name = "Drawer",
+            position = 1,
+            placement = FolderPlacement.DRAWER.id,
+        )
+        val memberships = listOf(
+            FolderShortcut(1L, 0, "com.android.chrome", "s_folder", "0"),
+            FolderShortcut(2L, 0, "com.android.chrome", "s_drawer_member", "0"),
+        )
+
+        assertTrue(
+            topLevelHomeShortcuts(listOf(folderOnly, drawerMember), listOf(homeFolder, drawerFolder), memberships)
+                .map { it.shortcutId } == listOf("s_drawer_member"),
+        )
+        val entries = buildHomeEntries(
+            favorites = emptyList(),
+            folders = listOf(homeFolder, drawerFolder),
+            folderApps = emptyList(),
+            allApps = listOf(chrome),
+            shortcuts = listOf(folderOnly, drawerMember),
+            folderShortcuts = memberships,
+        )
+        assertEquals(
+            listOf("s_drawer_member"),
+            entries.filterIsInstance<HomeEntry.Shortcut>().map { it.shortcut.shortcutId },
+        )
+        assertEquals(
+            listOf("s_folder"),
+            entries.filterIsInstance<HomeEntry.Folder>().single().shortcuts.map { it.shortcut.shortcutId },
+        )
+    }
+
+    @Test
     fun `buildAppIndex merges personal shortcuts by custom label and creates work section for work shortcuts`() {
         val alpha = app("com.example.alpha", "Alpha")
         val chrome = app("com.android.chrome", "Chrome")

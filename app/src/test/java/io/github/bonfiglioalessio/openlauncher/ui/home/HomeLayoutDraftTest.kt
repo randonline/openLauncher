@@ -4,6 +4,7 @@ import android.os.Process
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import org.junit.Assert.assertEquals
@@ -225,5 +226,99 @@ class HomeLayoutDraftTest {
             updated,
             updated.applySelectedApps(listOf(appB, appC)),
         )
+    }
+
+    @Test
+    fun `mergeAppIntoFolder moves pinned shortcuts into folderShortcuts and keeps web apps distinct`() {
+        val folder = HomeFolder(id = 7L, name = "AI", position = 0)
+        val grok = HomeShortcut(position = 1, packageName = "com.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val octopus = HomeShortcut(position = 2, packageName = "com.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
+        val vanadium = FavoriteApp(position = 3, packageName = "com.vanadium.browser", displayName = "Vanadium")
+
+        val draft = HomeEditDraft.fromStored(
+            favorites = listOf(vanadium),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok, octopus),
+            folderShortcutsByFolderId = mapOf(7L to emptyList()),
+        )
+        assertEquals(
+            listOf(
+                "folder:7",
+                "shortcut:com.vanadium.browser|0|web-grok",
+                "shortcut:com.vanadium.browser|0|web-octopus",
+                "app:com.vanadium.browser|0",
+            ),
+            draft.entries.map { it.stableKey },
+        )
+
+        val withGrok = draft.mergeAppIntoFolder(fromIndex = 1, targetFolderIndex = 0)
+        assertEquals(
+            listOf(
+                "folder:7",
+                "shortcut:com.vanadium.browser|0|web-octopus",
+                "app:com.vanadium.browser|0",
+            ),
+            withGrok.entries.map { it.stableKey },
+        )
+        assertEquals(listOf("web-grok"), withGrok.shortcutsForFolder(7L).map { it.shortcutId })
+
+        val withBoth = withGrok.mergeAppIntoFolder(fromIndex = 1, targetFolderIndex = 0)
+        assertEquals(listOf("web-grok", "web-octopus"), withBoth.shortcutsForFolder(7L).map { it.shortcutId })
+        assertEquals(listOf(0, 1), withBoth.shortcutsForFolder(7L).map { it.position })
+
+        // Dropping the same shortcut again does not duplicate its membership.
+        val again = withBoth.copy(entries = withBoth.entries + HomeEditEntry.Shortcut(grok))
+        val duplicate = again.mergeAppIntoFolder(fromIndex = again.entries.lastIndex, targetFolderIndex = 0)
+        assertEquals(2, duplicate.shortcutsForFolder(7L).size)
+
+        val withBrowser = duplicate.mergeAppIntoFolder(fromIndex = 1, targetFolderIndex = 0)
+        assertEquals(listOf("folder:7"), withBrowser.entries.map { it.stableKey })
+        assertEquals(listOf("com.vanadium.browser|0"), withBrowser.folderApps[7L]?.map { it.appKey })
+    }
+
+    @Test
+    fun `fromStored hides folder members and updateDraftFolder and ungroupDraftFolder keep shortcuts consistent`() {
+        val folder = HomeFolder(id = 9L, name = "AI", position = 0)
+        val grok = HomeShortcut(position = 1, packageName = "com.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val octopus = HomeShortcut(position = 2, packageName = "com.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok, octopus),
+            folderShortcutsByFolderId = mapOf(
+                9L to listOf(FolderShortcut(9L, 0, "com.vanadium.browser", "web-grok", "0")),
+            ),
+        )
+        assertEquals(
+            listOf("folder:9", "shortcut:com.vanadium.browser|0|web-octopus"),
+            draft.entries.map { it.stableKey },
+        )
+        assertEquals(listOf("web-grok"), draft.shortcutsForFolder(9L).map { it.shortcutId })
+
+        val edited = draft.updateDraftFolder(
+            folderId = 9L,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = listOf(
+                FolderShortcut(9L, 0, "com.vanadium.browser", "web-grok", "0"),
+                FolderShortcut(9L, 1, "com.vanadium.browser", "web-octopus", "0"),
+            ),
+        )
+        assertEquals(listOf("folder:9"), edited.entries.map { it.stableKey })
+        assertEquals(listOf("web-grok", "web-octopus"), edited.shortcutsForFolder(9L).map { it.shortcutId })
+
+        val ungrouped = edited.ungroupDraftFolder(9L)
+        assertFalse(ungrouped.folderShortcuts?.containsKey(9L) == true)
+        assertEquals(
+            listOf(
+                "shortcut:com.vanadium.browser|0|web-grok",
+                "shortcut:com.vanadium.browser|0|web-octopus",
+            ),
+            ungrouped.entries.map { it.stableKey },
+        )
+        assertEquals(listOf(9L), ungrouped.ungroupedFolderIds.toList())
     }
 }
