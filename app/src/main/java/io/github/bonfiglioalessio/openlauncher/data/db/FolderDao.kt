@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import kotlinx.coroutines.flow.Flow
 
@@ -89,8 +90,18 @@ interface FolderDao {
     )
     suspend fun deleteShortcutByPackageAndUser(packageName: String, shortcutId: String, userHandleString: String)
 
+    @Query("DELETE FROM folder_apps WHERE packageName = :packageName AND shortcutId != '' " +
+        "AND (userHandleString = :userHandleString OR (:userHandleString = '0' AND userHandleString = ''))")
+    suspend fun deleteShortcutsByPackageAndUser(packageName: String, userHandleString: String)
+
     @Query("DELETE FROM folder_apps WHERE folderId = :folderId")
     suspend fun deleteAllAppsInFolder(folderId: Long)
+
+    @Query("DELETE FROM folder_apps WHERE folderId = :folderId AND shortcutId != ''")
+    suspend fun deleteAllShortcutsInFolder(folderId: Long)
+
+    @Query("DELETE FROM folder_apps WHERE shortcutId != ''")
+    suspend fun deleteAllFolderShortcuts()
 
     @Query("DELETE FROM home_folders WHERE id = :folderId")
     suspend fun deleteFolder(folderId: Long)
@@ -103,4 +114,19 @@ interface FolderDao {
 
     @Query("SELECT MAX(position) FROM home_folders")
     suspend fun maxFolderPosition(): Int?
+
+    @Query("SELECT * FROM folder_apps WHERE shortcutId != '' ORDER BY folderId ASC, position ASC")
+    fun observeAllFolderShortcuts(): Flow<List<FolderShortcut>>
+
+    @Query("SELECT * FROM folder_apps WHERE folderId = :folderId AND shortcutId != '' ORDER BY position ASC")
+    suspend fun getShortcutsForFolder(folderId: Long): List<FolderShortcut>
+
+    @Query("SELECT * FROM folder_apps WHERE shortcutId != '' ORDER BY folderId ASC, position ASC")
+    suspend fun getAllFolderShortcutsOnce(): List<FolderShortcut>
+
+    @Query(
+        "DELETE FROM folder_apps WHERE packageName = :packageName AND shortcutId = :shortcutId " +
+            "AND (userHandleString = :userHandleString OR (:userHandleString = '0' AND userHandleString = ''))"
+    )
+    suspend fun deleteShortcutsByKey(packageName: String, shortcutId: String, userHandleString: String)
 }

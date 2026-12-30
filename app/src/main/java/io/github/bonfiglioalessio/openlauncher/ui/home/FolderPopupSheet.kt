@@ -70,6 +70,9 @@ import kotlin.math.roundToInt
 @Composable
 private fun FolderShortcutRow(
     item: HomeEntry.ShortcutItem,
+    showIcons: Boolean = true,
+    showLabels: Boolean = true,
+    appsTwoColumn: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -86,7 +89,9 @@ private fun FolderShortcutRow(
             ),
             onClick = onClick,
             onLongClick = onLongClick,
-            iconSize = 36.dp,
+            iconSize = if (appsTwoColumn) 30.dp else 36.dp,
+            showIcon = showIcons,
+            showLabel = showLabels,
         )
     } else {
         val overlayText = LocalOverlayText.current
@@ -140,14 +145,24 @@ fun FolderPopupSheet(
     widgetMonochromeTheme: Boolean = true,
     widgetCornerRadiusDp: Int = WIDGET_CORNER_RADIUS_AUTO,
     isPopupStyle: Boolean = false,
+    showIcons: Boolean = true,
+    showLabels: Boolean = true,
+    /** Two-column app grid for wide-screen tablets. */
+    appsTwoColumn: Boolean = false,
 ) {
     var expandedAppKeys by remember(folder.id) { mutableStateOf(emptySet<String>()) }
     val hasWidget = resolvedWidget != null && widgetHostManager != null
+    val effectiveShowLabels = showLabels || !showIcons
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(
+                start = if (appsTwoColumn) 28.dp else 20.dp,
+                end = if (appsTwoColumn) 28.dp else 20.dp,
+                top = if (appsTwoColumn) 8.dp else 6.dp,
+                bottom = if (appsTwoColumn) 12.dp else 6.dp,
+            ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -167,6 +182,11 @@ fun FolderPopupSheet(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
+                val countRes = if (folder.shortcutItems.isNotEmpty()) {
+                    R.plurals.folder_items_count
+                } else {
+                    R.plurals.folder_apps_count
+                }
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -175,7 +195,7 @@ fun FolderPopupSheet(
                 ) {
                     Text(
                         text = pluralStringResource(
-                            R.plurals.folder_apps_count,
+                            countRes,
                             folder.totalStoredCount,
                             folder.totalStoredCount,
                         ),
@@ -200,7 +220,10 @@ fun FolderPopupSheet(
 
         HorizontalDivider(
             color = SheetInk.copy(alpha = 0.10f),
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(
+                top = if (appsTwoColumn) 10.dp else 8.dp,
+                bottom = if (appsTwoColumn) 12.dp else 8.dp,
+            ),
         )
 
         if (resolvedWidget != null && widgetHostManager != null) {
@@ -299,54 +322,105 @@ fun FolderPopupSheet(
                 else -> 420.dp
             }
             val shortcutUnavailable = stringResource(R.string.shortcut_unavailable)
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxAppsHeight),
-            ) {
-                items(
-                    items = folder.shortcutItems,
-                    key = { "shortcut:${it.shortcut.shortcutKey}" },
-                ) { item ->
-                    FolderShortcutRow(
-                        item = item,
-                        onClick = { onShortcutClick(item, shortcutUnavailable) },
-                        onLongClick = { onShortcutLongClick(item) },
-                    )
+            val renderApp: @Composable (AppInfo) -> Unit = { app ->
+                val notifCount = if (showNotificationPreviews) {
+                    notificationPreviews[app.appKey]?.count ?: 0
+                } else {
+                    0
                 }
-                items(
-                    items = folder.apps,
-                    key = { it.appKey },
-                ) { app ->
-                    val notifCount = if (showNotificationPreviews) {
-                        notificationPreviews[app.appKey]?.count ?: 0
-                    } else {
-                        0
+                val subtitle = if (effectiveShowLabels && app.isWorkProfile) {
+                    stringResource(R.string.work_section_title)
+                } else {
+                    null
+                }
+                ExpandableAppRow(
+                    app = app,
+                    subtitle = subtitle,
+                    badgeCount = notifCount,
+                    notifications = inlineNotifications[app.appKey].orEmpty(),
+                    inlineEnabled = inlineEnabled,
+                    expanded = app.appKey in expandedAppKeys,
+                    onExpandedChange = { open ->
+                        expandedAppKeys = if (open) expandedAppKeys + app.appKey else expandedAppKeys - app.appKey
+                    },
+                    actions = inlineActions,
+                    nowMillis = nowMillis,
+                    iconSize = if (appsTwoColumn) 30.dp else 36.dp,
+                    showIcon = showIcons,
+                    showLabel = showLabels,
+                    onClick = {
+                        onDismiss()
+                        onAppClick(app)
+                    },
+                    onLongClick = { onAppLongClick(app) },
+                )
+            }
+            val renderShortcut: @Composable (HomeEntry.ShortcutItem) -> Unit = { item ->
+                FolderShortcutRow(
+                    item = item,
+                    showIcons = showIcons,
+                    showLabels = showLabels,
+                    appsTwoColumn = appsTwoColumn,
+                    onClick = { onShortcutClick(item, shortcutUnavailable) },
+                    onLongClick = { onShortcutLongClick(item) },
+                )
+            }
+            if (appsTwoColumn) {
+                val appRows = remember(folder.apps) { folder.apps.chunked(2) }
+                val shortcutRows = remember(folder.shortcutItems) { folder.shortcutItems.chunked(2) }
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxAppsHeight),
+                ) {
+                    items(
+                        items = appRows,
+                        key = { it.first().appKey },
+                    ) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) { renderApp(pair[0]) }
+                            if (pair.size > 1) {
+                                Box(modifier = Modifier.weight(1f)) { renderApp(pair[1]) }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
-                    val subtitle = if (app.isWorkProfile) {
-                        stringResource(R.string.work_section_title)
-                    } else {
-                        null
+                    items(
+                        items = shortcutRows,
+                        key = { it.first().stableKey },
+                    ) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) { renderShortcut(pair[0]) }
+                            if (pair.size > 1) {
+                                Box(modifier = Modifier.weight(1f)) { renderShortcut(pair[1]) }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
-                    ExpandableAppRow(
-                        app = app,
-                        subtitle = subtitle,
-                        badgeCount = notifCount,
-                        notifications = inlineNotifications[app.appKey].orEmpty(),
-                        inlineEnabled = inlineEnabled,
-                        expanded = app.appKey in expandedAppKeys,
-                        onExpandedChange = { open ->
-                            expandedAppKeys = if (open) expandedAppKeys + app.appKey else expandedAppKeys - app.appKey
-                        },
-                        actions = inlineActions,
-                        nowMillis = nowMillis,
-                        iconSize = 36.dp,
-                        onClick = {
-                            onDismiss()
-                            onAppClick(app)
-                        },
-                        onLongClick = { onAppLongClick(app) },
-                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxAppsHeight),
+                ) {
+                    items(
+                        items = folder.shortcutItems,
+                        key = { "shortcut:${it.shortcut.shortcutKey}" },
+                    ) { item -> renderShortcut(item) }
+                    items(
+                        items = folder.apps,
+                        key = { it.appKey },
+                    ) { app -> renderApp(app) }
                 }
             }
         }

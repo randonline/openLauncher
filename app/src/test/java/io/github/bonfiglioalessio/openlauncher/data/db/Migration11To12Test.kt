@@ -5,10 +5,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_10_11
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_11_12
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,10 +19,8 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class Migration11To12Test {
 
-    @Test
-    fun `migrate 11 to 12 keeps folders and folder apps and adds shortcutId`() = runTest {
+    private fun createV11Database(dbName: String): SupportSQLiteDatabase {
         val context = RuntimeEnvironment.getApplication()
-        val dbName = "migration_11_12_${System.nanoTime()}.db"
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(dbName)
@@ -83,8 +83,14 @@ class Migration11To12Test {
                 })
                 .build()
         )
+        return helper.writableDatabase
+    }
 
-        val rawDb = helper.writableDatabase
+    @Test
+    fun `migrate 11 to 12 keeps folders and folder apps and adds shortcutId`() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val dbName = "migration_11_12_${System.nanoTime()}.db"
+        val rawDb = createV11Database(dbName)
         rawDb.execSQL("INSERT INTO home_folders (id, name, position, placement, customIcon) VALUES (1, 'Social', 0, 'home', NULL)")
         rawDb.execSQL("INSERT INTO home_folders (id, name, position, placement, customIcon) VALUES (2, 'Work', 1, 'drawer', NULL)")
         rawDb.execSQL(
@@ -99,8 +105,8 @@ class Migration11To12Test {
             "INSERT INTO folder_apps (folderId, position, packageName, activityClassName, displayName, userHandleString) " +
                 "VALUES (2, 0, 'com.telegram', 'com.telegram.Main', 'Telegram', '')"
         )
+        rawDb.execSQL("INSERT INTO home_shortcuts (position, packageName, shortcutId, label, userHandleString) VALUES (1, 'com.android.chrome', 'pwa_1', 'Docs', '0')")
         rawDb.close()
-        helper.close()
 
         val roomDb = Room.databaseBuilder(context, OpenLauncherDatabase::class.java, dbName)
             .addMigrations(MIGRATION_10_11, MIGRATION_11_12)
@@ -165,6 +171,55 @@ class Migration11To12Test {
             // Deleting the plain app of a package leaves shortcut members alone.
             roomDb.folderDao().deleteAppFromFolder(1L, "com.whatsapp", "0")
             assertEquals(3, roomDb.folderDao().getAppsForFolder(1L).size)
+        } finally {
+            roomDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `migrate 11 to 12 keeps shortcuts with home placement and folder shortcut members`() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val dbName = "migration_11_12_shortcuts_${System.nanoTime()}.db"
+        val rawDb = createV11Database(dbName)
+        rawDb.execSQL("INSERT INTO home_folders (id, name, position, placement) VALUES (1, 'Web', 0, 'home')")
+        rawDb.execSQL("INSERT INTO home_shortcuts (position, packageName, shortcutId, label, userHandleString) VALUES (1, 'com.android.chrome', 'pwa_1', 'Docs', '0')")
+        rawDb.close()
+
+        val roomDb = Room.databaseBuilder(context, OpenLauncherDatabase::class.java, dbName)
+            .addMigrations(MIGRATION_10_11, MIGRATION_11_12)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val shortcuts = roomDb.homeShortcutDao().getAllOnce()
+            assertEquals(1, shortcuts.size)
+            assertEquals("Docs", shortcuts[0].label)
+            assertEquals(ShortcutPlacement.HOME.id, shortcuts[0].placement)
+            assertNull(shortcuts[0].customLabel)
+            assertNull(shortcuts[0].customIcon)
+
+            roomDb.homeShortcutDao().updatePlacement("com.android.chrome", "pwa_1", "0", ShortcutPlacement.BOTH.id)
+            roomDb.homeShortcutDao().updateCustomLabel("com.android.chrome", "pwa_1", "0", "My Docs")
+            roomDb.homeShortcutDao().updateCustomIcon("com.android.chrome", "pwa_1", "0", "outline:FOLDER_FILES")
+            roomDb.folderDao().upsertFolderApps(
+                listOf(
+                    FolderApp(
+                        folderId = 1L,
+                        position = 0,
+                        packageName = "com.android.chrome",
+                        displayName = "Docs",
+                        userHandleString = "0",
+                        shortcutId = "pwa_1",
+                    )
+                )
+            )
+
+            val updated = roomDb.homeShortcutDao().getAllOnce().single()
+            assertEquals(ShortcutPlacement.BOTH, updated.resolvedPlacement)
+            assertEquals("My Docs", updated.customLabel)
+            assertEquals("outline:FOLDER_FILES", updated.customIcon)
+            assertEquals(1, roomDb.folderDao().getAllFolderShortcutsOnce().size)
         } finally {
             roomDb.close()
             context.deleteDatabase(dbName)

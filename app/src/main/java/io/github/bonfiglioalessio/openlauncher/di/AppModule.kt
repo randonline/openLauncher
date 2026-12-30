@@ -163,6 +163,10 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
 
 val MIGRATION_11_12 = object : Migration(11, 12) {
     override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE home_shortcuts ADD COLUMN placement TEXT NOT NULL DEFAULT 'home'")
+        db.execSQL("ALTER TABLE home_shortcuts ADD COLUMN customLabel TEXT")
+        db.execSQL("ALTER TABLE home_shortcuts ADD COLUMN customIcon TEXT")
+        // Personal branch: folder_apps shortcut members (web apps) keyed with their shortcutId.
         // SQLite cannot alter a primary key, so recreate folder_apps with the shortcutId column
         // included in the key. Existing rows are plain apps: shortcutId becomes ''.
         db.execSQL(

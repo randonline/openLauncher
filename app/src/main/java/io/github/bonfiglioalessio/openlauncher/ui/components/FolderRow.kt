@@ -197,6 +197,7 @@ private fun MiniFolderSlot(
 fun FolderRow(
     folder: HomeEntry.Folder,
     notificationCount: Int = 0,
+    iconSize: Dp = 32.dp,
     showIcon: Boolean = true,
     showLabel: Boolean = true,
     fillWidth: Boolean = true,
@@ -308,9 +309,9 @@ fun FolderRow(
                     } else {
                         emptyList()
                     },
-                    boxSize = 32.dp,
-                    iconSize = 12.dp,
-                    cornerRadius = 8.dp,
+                    boxSize = iconSize,
+                    iconSize = iconSize * 0.375f,
+                    cornerRadius = iconSize * 0.25f,
                     customIcon = folder.customIcon,
                     iconStyle = folderIconStyle,
                 )

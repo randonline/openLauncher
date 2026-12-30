@@ -5,6 +5,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_10_11
+import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_11_12
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_9_10
 import io.github.bonfiglioalessio.openlauncher.di.MIGRATION_11_12
 import kotlinx.coroutines.test.runTest

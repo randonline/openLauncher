@@ -2,13 +2,17 @@ package io.github.bonfiglioalessio.openlauncher.data.media
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
@@ -21,9 +25,14 @@ import io.github.bonfiglioalessio.openlauncher.util.AppLauncher
 import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.sendPendingIntent
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
@@ -103,7 +112,11 @@ fun seekPositionForFraction(fraction: Float, durationMs: Long): Long {
  * proportionally, and drawables without an intrinsic size fall back to a [maxSizePx] square.
  * The returned bitmap is a copy owned by the caller and is never the drawable's own bitmap.
  */
-internal fun drawableToBitmap(drawable: Drawable, maxSizePx: Int = DEFAULT_DRAWABLE_BITMAP_MAX_PX): Bitmap? {
+internal fun drawableToBitmap(
+    drawable: Drawable,
+    maxSizePx: Int = DEFAULT_DRAWABLE_BITMAP_MAX_PX,
+    zoomFactor: Float = 1f,
+): Bitmap? {
     val maxEdge = if (maxSizePx > 0) maxSizePx else DEFAULT_DRAWABLE_BITMAP_MAX_PX
     val sourceBitmap = (drawable as? BitmapDrawable)?.bitmap
     val intrinsicWidth = if (sourceBitmap != null) sourceBitmap.width else drawable.intrinsicWidth
@@ -128,7 +141,13 @@ internal fun drawableToBitmap(drawable: Drawable, maxSizePx: Int = DEFAULT_DRAWA
                 android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
             )
         } else {
-            drawable.setBounds(0, 0, width, height)
+            if (zoomFactor > 1f) {
+                val padX = ((width * (zoomFactor - 1f)) / 2f).roundToInt()
+                val padY = ((height * (zoomFactor - 1f)) / 2f).roundToInt()
+                drawable.setBounds(-padX, -padY, width + padX, height + padY)
+            } else {
+                drawable.setBounds(0, 0, width, height)
+            }
             drawable.draw(canvas)
         }
         bitmap
@@ -170,6 +189,77 @@ fun downscaleArtwork(bitmap: Bitmap, maxSizePx: Int = 160): Bitmap {
     val targetH = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
     return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
 }
+
+private val LOCAL_ARTWORK_SCHEMES = setOf("content", "file", "android.resource")
+
+/** True only for local offline artwork URIs (`content://`, `file://`, `android.resource://`). */
+internal fun isLocalArtworkUri(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val scheme = raw.substringBefore(':', missingDelimiterValue = "").lowercase()
+    return scheme in LOCAL_ARTWORK_SCHEMES
+}
+
+/** True when a decoded candidate bitmap is strictly sharper than the current one. */
+internal fun shouldReplaceArtwork(
+    currentWidth: Int,
+    currentHeight: Int,
+    candidateWidth: Int,
+    candidateHeight: Int,
+): Boolean {
+    if (candidateWidth <= 0 || candidateHeight <= 0) return false
+    if (currentWidth <= 0 || currentHeight <= 0) return true
+    return maxOf(candidateWidth, candidateHeight) > maxOf(currentWidth, currentHeight)
+}
+
+/** Returns the largest valid bitmap among [candidates] by pixel area. */
+internal fun selectLargestArtworkBitmap(vararg candidates: Bitmap?): Bitmap? =
+    candidates
+        .filterNotNull()
+        .filter { it.width > 0 && it.height > 0 }
+        .maxByOrNull { it.width.toLong() * it.height.toLong() }
+
+private fun extractLocalArtworkUri(metadata: MediaMetadata?): Uri? {
+    if (metadata == null) return null
+    val raw = metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+        ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+        ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+    return raw?.takeIf(::isLocalArtworkUri)?.let(Uri::parse)
+}
+
+private fun decodeLocalArtworkUri(context: Context, uri: Uri, maxSizePx: Int): Bitmap? =
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                val maxDim = maxOf(w, h)
+                if (maxDim > maxSizePx && maxDim > 0) {
+                    val scale = maxSizePx.toFloat() / maxDim.toFloat()
+                    decoder.setTargetSize(
+                        (w * scale).roundToInt().coerceAtLeast(1),
+                        (h * scale).roundToInt().coerceAtLeast(1),
+                    )
+                }
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var sampleSize = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / (sampleSize * 2) >= maxSizePx && maxDim > 0) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            } ?: return@runCatching null
+            downscaleArtwork(decoded, maxSizePx)
+        }
+    }.getOrNull()
 
 internal data class ArtworkCacheKey(
     val packageName: String,
@@ -221,11 +311,16 @@ class MediaPlaybackMonitor @Inject constructor(
     val playbackState: StateFlow<MediaPlaybackState?> = _playbackState.asStateFlow()
 
     private val trackedControllers = mutableListOf<Pair<MediaController, MediaController.Callback>>()
+    private val activeOwners = HashSet<Any>()
+    private val defaultOwner = Any()
     private var activeController: MediaController? = null
     private var isListening = false
     private var cachedArtworkKey: ArtworkCacheKey? = null
     private var cachedArtwork: ImageBitmap? = null
     private var cachedArtworkMaxSizePx = 0
+    private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pendingArtworkJob: Job? = null
+    private var uriArtworkAttemptedKey: ArtworkCacheKey? = null
     private val customActionIconCache = HashMap<String, ImageBitmap?>()
     private var customActionsKey: CustomActionsCacheKey? = null
     private var customActionsSnapshot: List<MediaCustomAction>? = null
@@ -259,6 +354,9 @@ class MediaPlaybackMonitor @Inject constructor(
         if (!styleChangeNeedsRefresh(previousStyle, style) && nextArtworkMax == currentArtworkMax) return
         artworkMaxSizePx = nextArtworkMax
         customActionsEnabled = nextCustomActions
+        pendingArtworkJob?.cancel()
+        pendingArtworkJob = null
+        uriArtworkAttemptedKey = null
         if (!nextCustomActions) {
             // Switching back to Default drops all custom-action memory (cached icons, key and
             // snapshot); only the EXPANDED -> DEFAULT transition clears it.
@@ -279,9 +377,10 @@ class MediaPlaybackMonitor @Inject constructor(
         bindControllers(controllers.orEmpty())
     }
 
-    fun start() {
+    fun acquire(owner: Any) {
+        activeOwners.add(owner)
         if (!MediaNotificationListener.isEnabled(context)) {
-            stop()
+            stopInternal()
             return
         }
         val manager = sessionManager ?: return
@@ -294,19 +393,34 @@ class MediaPlaybackMonitor @Inject constructor(
             val current = manager.getActiveSessions(listenerComponent)
             bindControllers(current)
         } catch (_: SecurityException) {
-            stop()
+            stopInternal()
         }
     }
 
-    fun stop() {
+    fun release(owner: Any) {
+        activeOwners.remove(owner)
+        if (activeOwners.isEmpty()) {
+            stopInternal()
+        }
+    }
+
+    fun start() = acquire(defaultOwner)
+
+    fun stop() = release(defaultOwner)
+
+    private fun stopInternal() {
         clearControllerCallbacks()
         if (isListening) {
             runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
             isListening = false
         }
         activeController = null
+        pendingArtworkJob?.cancel()
+        pendingArtworkJob = null
+        uriArtworkAttemptedKey = null
         cachedArtworkKey = null
         cachedArtwork = null
+        cachedArtworkMaxSizePx = 0
         customActionIconCache.clear()
         customActionsKey = null
         customActionsSnapshot = null
@@ -418,8 +532,12 @@ class MediaPlaybackMonitor @Inject constructor(
         val idx = selectActiveSessionIndex(candidates)
         if (idx !in controllers.indices) {
             activeController = null
+            pendingArtworkJob?.cancel()
+            pendingArtworkJob = null
+            uriArtworkAttemptedKey = null
             cachedArtworkKey = null
             cachedArtwork = null
+            cachedArtworkMaxSizePx = 0
             customActionIconCache.clear()
             customActionsKey = null
             customActionsSnapshot = null
@@ -446,14 +564,46 @@ class MediaPlaybackMonitor @Inject constructor(
         ) {
             cachedArtwork
         } else {
-            val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            val rawArt = selectLargestArtworkBitmap(
+                metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART),
+                metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART),
+                metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+            )
             val scaled = rawArt?.let { downscaleArtwork(it, maxSizePx = artworkMaxSizePx).asImageBitmap() }
             cachedArtworkKey = artKey
             cachedArtworkMaxSizePx = artworkMaxSizePx
             cachedArtwork = scaled
             scaled
+        }
+
+        if (artworkMaxSizePx == EXPANDED_ARTWORK_MAX_PX && uriArtworkAttemptedKey != artKey) {
+            uriArtworkAttemptedKey = artKey
+            pendingArtworkJob?.cancel()
+            pendingArtworkJob = null
+            extractLocalArtworkUri(metadata)?.let { uri ->
+                val targetMaxPx = artworkMaxSizePx
+                pendingArtworkJob = artworkScope.launch {
+                    val decoded = decodeLocalArtworkUri(context, uri, targetMaxPx) ?: return@launch
+                    mainHandler.post {
+                        if (!isListening || cachedArtworkKey != artKey || artworkMaxSizePx != targetMaxPx) {
+                            return@post
+                        }
+                        val current = cachedArtwork
+                        if (shouldReplaceArtwork(
+                                currentWidth = current?.width ?: 0,
+                                currentHeight = current?.height ?: 0,
+                                candidateWidth = decoded.width,
+                                candidateHeight = decoded.height,
+                            )
+                        ) {
+                            val upgraded = decoded.asImageBitmap()
+                            cachedArtwork = upgraded
+                            cachedArtworkMaxSizePx = targetMaxPx
+                            _playbackState.value = _playbackState.value?.copy(artwork = upgraded)
+                        }
+                    }
+                }
+            }
         }
 
         val playback = chosen.playbackState
@@ -541,4 +691,4 @@ class MediaPlaybackMonitor @Inject constructor(
 internal const val CUSTOM_ACTION_ICON_MAX_PX = 72
 
 internal const val COMPACT_ARTWORK_MAX_PX = 160
-internal const val EXPANDED_ARTWORK_MAX_PX = 720
+internal const val EXPANDED_ARTWORK_MAX_PX = 1080
