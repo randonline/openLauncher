@@ -108,6 +108,29 @@ class Migration11To12Test {
             .build()
 
         try {
+            // The folderId index is recreated and the table keeps the expected shape.
+            val indexColumns = ArrayList<String>()
+            roomDb.openHelper.readableDatabase
+                .query("PRAGMA index_info(index_folder_apps_folderId)")
+                .use { cursor ->
+                    while (cursor.moveToNext()) indexColumns.add(cursor.getString(2))
+                }
+            assertEquals(listOf("folderId"), indexColumns)
+            val pkColumns = ArrayList<String>()
+            roomDb.openHelper.readableDatabase
+                .query("PRAGMA table_info(folder_apps)")
+                .use { cursor ->
+                    while (cursor.moveToNext()) {
+                        if (cursor.getInt(cursor.getColumnIndexOrThrow("pk")) > 0) {
+                            pkColumns.add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+                        }
+                    }
+                }
+            assertEquals(
+                setOf("folderId", "packageName", "userHandleString", "shortcutId"),
+                pkColumns.toSet(),
+            )
+
             val folders = roomDb.folderDao().getAllFoldersOnce()
             assertEquals(listOf("Social", "Work"), folders.map { it.name })
 

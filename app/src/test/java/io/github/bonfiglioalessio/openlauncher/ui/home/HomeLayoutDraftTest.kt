@@ -305,6 +305,28 @@ class HomeLayoutDraftTest {
     }
 
     @Test
+    fun `fromStored does not re-add a shortcut that already is a folder member as top-level`() {
+        val grok = HomeShortcut(position = 0, packageName = "com.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val octopus = HomeShortcut(position = 1, packageName = "com.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(HomeFolder(id = 3L, name = "AI", position = 2)),
+            folderAppsByFolderId = mapOf(
+                3L to listOf(
+                    FolderApp(3L, 0, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),
+                )
+            ),
+            // A stale top-level row for Grok must be ignored; Octopus stays top-level.
+            shortcuts = listOf(grok, octopus),
+        )
+        assertEquals(
+            listOf("shortcut:com.vanadium.browser|0|web-octopus", "folder:3"),
+            draft.entries.map { it.stableKey },
+        )
+        assertEquals(listOf("com.vanadium.browser|0|web-grok"), draft.folderApps[3L]?.map { it.memberKey })
+    }
+
+    @Test
     fun `sanitizeFolderApps keeps same-package shortcuts distinct and drops private apps`() {
         val rows = listOf(
             FolderApp(1L, 0, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),

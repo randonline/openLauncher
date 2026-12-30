@@ -64,8 +64,12 @@ import io.github.bonfiglioalessio.openlauncher.util.LocalIsHomeSurface
 import io.github.bonfiglioalessio.openlauncher.util.loadFolderCustomIconBitmap
 import kotlin.math.roundToInt
 
-/** One cell of the folder preview: a plain app icon or a shortcut's own icon. */
-internal sealed interface FolderPreviewItem {
+/**
+ * One cell of the folder preview: a plain app icon or a shortcut's own icon. Public because
+ * [FolderPreviewIcon] is a public composable and takes this list (same convention as the other
+ * public `ui.components` types it is composed with).
+ */
+sealed interface FolderPreviewItem {
     data class App(val app: AppInfo) : FolderPreviewItem
     data class Shortcut(val app: AppInfo?, val shortcutId: String) : FolderPreviewItem
 }

@@ -292,7 +292,14 @@ data class HomeEditDraft(
                     )
                 )
             }
+            // A shortcut that already sits inside a folder is a folder member only; never show it
+            // at top level as well (a stale home_shortcuts row must not duplicate it).
+            val folderShortcutKeys = folderAppsByFolderId.values
+                .flatMap { rows -> rows }
+                .filter { it.isShortcut }
+                .mapTo(HashSet()) { it.memberKey }
             shortcuts.forEach { shortcut ->
+                if (shortcut.shortcutKey in folderShortcutKeys) return@forEach
                 indexed.add(shortcut.position to HomeEditEntry.Shortcut(shortcut))
             }
             indexed.sortWith(
