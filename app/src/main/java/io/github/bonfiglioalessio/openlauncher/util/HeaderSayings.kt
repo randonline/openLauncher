@@ -28,6 +28,28 @@ fun localEpochDay(nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
     Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toEpochDay()
 
 /**
+ * Whether the header saying has to move onto its own line under the date instead of
+ * staying inline after the date/battery segment.
+ *
+ * True when the inline form (separator + saying) does not fit in the space left on the
+ * date line, i.e. [dateWidth] + [sayingWithSeparatorWidth] exceeds [maxWidth]. An exact fit
+ * stays inline. When [maxWidth] is zero (no room, or the width is not known yet) the inline
+ * form is never used, so the saying goes on its own line; a date line that is already wider
+ * than the container always pushes the saying down.
+ *
+ * All three widths must be in the same unit (pixels).
+ */
+fun headerSayingNeedsOwnLine(
+    dateWidth: Int,
+    sayingWithSeparatorWidth: Int,
+    maxWidth: Int,
+): Boolean {
+    if (maxWidth <= 0) return true
+    if (dateWidth < 0 || sayingWithSeparatorWidth < 0) return true
+    return dateWidth.toLong() + sayingWithSeparatorWidth.toLong() > maxWidth.toLong()
+}
+
+/**
  * Index of the saying to show, or -1 when there are none.
  *
  * [unlockAdvances] counts returns to Home (used by [HeaderSayingsCycle.ON_UNLOCK]);

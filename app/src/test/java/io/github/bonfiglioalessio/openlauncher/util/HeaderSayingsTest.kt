@@ -3,6 +3,7 @@ package io.github.bonfiglioalessio.openlauncher.util
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,5 +112,48 @@ class HeaderSayingsTest {
         assertEquals(2, index(HeaderSayingsCycle.HOURLY, nowMs = 3_600_000L, taps = 1))
         assertEquals(0, index(HeaderSayingsCycle.DAILY, day = 11L, taps = 1))
         assertEquals(0, index(HeaderSayingsCycle.MANUAL, count = 1, taps = 9))
+    }
+
+    @Test
+    fun headerSayingFitsInlineWhenWholeInlineFormFits() {
+        assertFalse(headerSayingNeedsOwnLine(dateWidth = 300, sayingWithSeparatorWidth = 400, maxWidth = 1000))
+        assertFalse(headerSayingNeedsOwnLine(dateWidth = 300, sayingWithSeparatorWidth = 699, maxWidth = 1000))
+    }
+
+    @Test
+    fun headerSayingStaysInlineOnExactFit() {
+        assertFalse(headerSayingNeedsOwnLine(dateWidth = 400, sayingWithSeparatorWidth = 600, maxWidth = 1000))
+        assertFalse(headerSayingNeedsOwnLine(dateWidth = 0, sayingWithSeparatorWidth = 1000, maxWidth = 1000))
+    }
+
+    @Test
+    fun headerSayingOverflowGoesOnOwnLine() {
+        assertTrue(headerSayingNeedsOwnLine(dateWidth = 400, sayingWithSeparatorWidth = 601, maxWidth = 1000))
+        assertTrue(headerSayingNeedsOwnLine(dateWidth = 1200, sayingWithSeparatorWidth = 300, maxWidth = 1000))
+        assertTrue(headerSayingNeedsOwnLine(dateWidth = 600, sayingWithSeparatorWidth = 600, maxWidth = 1000))
+    }
+
+    @Test
+    fun headerSayingZeroWidthCannotStayInline() {
+        assertTrue(headerSayingNeedsOwnLine(dateWidth = 0, sayingWithSeparatorWidth = 0, maxWidth = 0))
+        assertTrue(headerSayingNeedsOwnLine(dateWidth = 300, sayingWithSeparatorWidth = 400, maxWidth = 0))
+    }
+
+    @Test
+    fun headerSayingWidthsDoNotOverflowIntRange() {
+        assertFalse(
+            headerSayingNeedsOwnLine(
+                dateWidth = Int.MAX_VALUE / 2,
+                sayingWithSeparatorWidth = Int.MAX_VALUE / 2,
+                maxWidth = Int.MAX_VALUE,
+            ),
+        )
+        assertTrue(
+            headerSayingNeedsOwnLine(
+                dateWidth = Int.MAX_VALUE / 2,
+                sayingWithSeparatorWidth = Int.MAX_VALUE / 2 + 10,
+                maxWidth = Int.MAX_VALUE,
+            ),
+        )
     }
 }
