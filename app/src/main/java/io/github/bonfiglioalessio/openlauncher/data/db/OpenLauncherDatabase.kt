@@ -20,7 +20,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.TodoTask
         FolderShortcut::class,
         HomeShortcut::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = false,
 )
 abstract class OpenLauncherDatabase : RoomDatabase() {
