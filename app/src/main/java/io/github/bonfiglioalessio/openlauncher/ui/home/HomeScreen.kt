@@ -1143,9 +1143,10 @@ fun HomeScreen(
                 dismissedMediaKey = nextDismissedMediaKey(dismissedMediaKey, previousMediaState, mediaState)
                 previousMediaState = mediaState
             }
-            val expandedMedia = homePrefs.resolvedMediaWidgetStyle == MediaWidgetStyle.EXPANDED
-            LaunchedEffect(expandedMedia) {
-                viewModel.setExpandedMediaArtwork(expandedMedia)
+            val mediaWidgetStyle = homePrefs.resolvedMediaWidgetStyle
+            val expandedMedia = mediaWidgetStyle == MediaWidgetStyle.EXPANDED
+            LaunchedEffect(mediaWidgetStyle) {
+                viewModel.setMediaWidgetStyle(mediaWidgetStyle)
             }
             val showMedia = homePrefs.showMediaWidget &&
                 mediaState != null &&
@@ -1661,6 +1662,7 @@ fun HomeScreen(
                     ) {
                         val activeMedia = mediaState ?: lastMediaState
                         if (activeMedia != null) {
+                            val mediaWidgetVisible = showHomeContent && showMedia
                             if (expandedMedia) {
                                 ExpandedMediaPlayerWidget(
                                     state = activeMedia,
@@ -1674,6 +1676,9 @@ fun HomeScreen(
                                         currentMediaKey?.let { dismissedMediaKey = it }
                                         viewModel.pauseMedia()
                                     },
+                                    // The expanded card's seek polling and squiggle frame loop only
+                                    // run while Home content is showing and the card is not dismissed.
+                                    isVisible = mediaWidgetVisible,
                                 )
                             } else {
                                 MediaPlayerWidget(
