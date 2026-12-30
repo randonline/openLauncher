@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -54,6 +55,14 @@ class HomeShortcutRepository @Inject constructor(
     private val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pinSyncMutex = Mutex()
+
+    /**
+     * Whether the last pinned-set sync ran with shortcut-host permission. A resume sync is only
+     * needed when this is not true yet, so repeated resumes with the same permission state do not
+     * touch the system's pinned set again.
+     */
+    @Volatile
+    private var hostPermissionObserved: Boolean? = null
 
     private val _changes = MutableStateFlow(0)
 
@@ -87,7 +96,9 @@ class HomeShortcutRepository @Inject constructor(
         // the system's own change callback could unpin it before its row is written.
         scope.launch {
             allShortcutRows.distinctUntilChanged().collectLatest { rows ->
-                pinSyncMutex.withLock { syncPinnedShortcuts(rows) }
+                pinSyncMutex.withLock {
+                    hostPermissionObserved = syncPinnedShortcuts(rows)
+                }
             }
         }
     }
@@ -99,6 +110,32 @@ class HomeShortcutRepository @Inject constructor(
 
     fun hasHostPermission(): Boolean =
         runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)
+
+    /**
+     * Called from the launcher resume flow. When host permission was not available for the last
+     * sync (for example OpenLauncher started before the user selected it as the default launcher),
+     * pins/unpins all stored top-level and folder-member rows again and ticks [changes] so live
+     * lookup re-runs after the pinned set is correct. Returns true when a sync ran.
+     *
+     * Without host permission this is a no-op; when permission is unchanged after a successful
+     * sync it does not call `pinShortcuts` again.
+     */
+    suspend fun syncStoredShortcutsOnResume(): Boolean {
+        if (!hasHostPermission()) {
+            if (hostPermissionObserved == true) {
+                pinSyncMutex.withLock { hostPermissionObserved = false }
+            }
+            return false
+        }
+        return pinSyncMutex.withLock {
+            if (hostPermissionObserved == true) return@withLock false
+            val rows = allShortcutRows.first()
+            val synced = syncPinnedShortcuts(rows)
+            hostPermissionObserved = synced
+            if (synced) _changes.update { it + 1 }
+            synced
+        }
+    }
 
     private fun userForSerial(serial: String): UserHandle? =
         serial.toLongOrNull()?.let { runCatching { userManager.getUserForSerialNumber(it) }.getOrNull() }
@@ -281,10 +318,11 @@ class HomeShortcutRepository @Inject constructor(
 
     /**
      * Makes the shortcuts this launcher has pinned match [rows]: pins stored ones and unpins the
-     * ones no longer on Home. Profiles that are locked or paused are left as they are.
+     * ones no longer on Home. Profiles that are locked or paused are left as they are. Returns
+     * whether shortcut-host permission was available for the sync.
      */
-    private fun syncPinnedShortcuts(rows: List<HomeShortcut>) {
-        if (!hasHostPermission()) return
+    private fun syncPinnedShortcuts(rows: List<HomeShortcut>): Boolean {
+        if (!hasHostPermission()) return false
         val desiredByUser = rows.groupBy { it.userSerial }
         val privateSerials = appRepository.privateProfileSerials()
         val profiles = runCatching { launcherApps.profiles }.getOrDefault(emptyList())
@@ -308,6 +346,7 @@ class HomeShortcutRepository @Inject constructor(
                     .onFailure { AppLogger.e(TAG, "pinShortcuts failed: $packageName", it) }
             }
         }
+        return true
     }
 
     private companion object {

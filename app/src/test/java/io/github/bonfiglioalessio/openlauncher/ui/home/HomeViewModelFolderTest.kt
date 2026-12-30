@@ -277,6 +277,13 @@ class HomeViewModelFolderTest {
     }
 
     @Test
+    fun `refreshAppsOnResume syncs stored shortcuts after host permission change`() = runTest {
+        coEvery { shortcutRepository.syncStoredShortcutsOnResume() } returns true
+        viewModel.refreshAppsOnResume(12_345L)
+        coVerify(exactly = 1) { shortcutRepository.syncStoredShortcutsOnResume() }
+    }
+
+    @Test
     fun `folder mutations delegate cleanly to HomeFolderRepository`() = runTest {
         val wa = app("WhatsApp", "com.whatsapp")
         viewModel.toggleFavorite(wa)

@@ -1272,6 +1272,9 @@ class HomeViewModel internal constructor(
     fun refreshAppsOnResume(minIntervalMs: Long = 15_000L) {
         appRepository.reconcilePendingUninstalls()
         viewModelScope.launch(ioDispatcher) {
+            // Re-pin stored shortcuts first if OpenLauncher just became the default launcher, so
+            // live shortcut lookup sees them before Home resolves entries against the pinned set.
+            shortcutRepository?.syncStoredShortcutsOnResume()
             appRepository.refreshAppsIfStale(minIntervalMs)
         }
     }
