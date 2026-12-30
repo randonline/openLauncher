@@ -380,6 +380,9 @@ class MediaPlaybackMonitor @Inject constructor(
     private fun bindControllers(controllers: List<MediaController>) {
         clearControllerCallbacks()
         for (controller in controllers) {
+            // MediaController.Callback has no custom-action event; custom actions are read from
+            // PlaybackState.customActions (only while the Expanded style is selected) whenever a
+            // playback-state, metadata or session change triggers refreshFromControllers.
             val cb = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) {
                     refreshFromControllers(controllers, forceArtworkRefresh = false)
@@ -387,14 +390,6 @@ class MediaPlaybackMonitor @Inject constructor(
 
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
                     refreshFromControllers(controllers, forceArtworkRefresh = true)
-                }
-
-                override fun onCustomAction(action: String?, extras: Bundle?) {
-                    // Only the expanded card can show or send custom actions; the compact default
-                    // receives the same state through onPlaybackStateChanged/onMetadataChanged.
-                    if (customActionsEnabled) {
-                        refreshFromControllers(controllers, forceArtworkRefresh = false)
-                    }
                 }
 
                 override fun onSessionDestroyed() {
