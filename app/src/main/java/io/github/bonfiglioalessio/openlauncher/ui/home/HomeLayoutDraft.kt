@@ -6,6 +6,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.homeShortcutKey
 import io.github.bonfiglioalessio.openlauncher.data.model.normalizeFolderName
 import java.text.Collator
 
@@ -82,27 +83,50 @@ data class HomeEditDraft(
         return copy(entries = mutableEntries, folderApps = updatedFolderApps)
     }
 
+    /** Wraps a top-level app entry as a folder member row (shortcutId null). */
+    private fun favoriteToFolderApp(fav: FavoriteApp): FolderApp = FolderApp(
+        folderId = 0L,
+        position = 0,
+        packageName = fav.packageName,
+        activityClassName = fav.activityClassName,
+        displayName = fav.displayName,
+        userHandleString = fav.userHandleString.ifBlank { "0" },
+        shortcutId = "",
+    )
+
+    /** Wraps a top-level shortcut entry as a folder member row (shortcutId set). */
+    private fun shortcutToFolderApp(shortcut: HomeShortcut): FolderApp = FolderApp(
+        folderId = 0L,
+        position = 0,
+        packageName = shortcut.packageName,
+        activityClassName = null,
+        displayName = shortcut.label,
+        userHandleString = shortcut.userSerial,
+        shortcutId = shortcut.shortcutId,
+    )
+
+    /**
+     * Drops the top-level entry at [fromIndex] onto the folder at [targetFolderIndex]. Apps
+     * become plain app members and shortcuts become shortcut members (both browser shortcuts
+     * of the same package can sit in one folder: they differ by shortcutId / memberKey).
+     */
     fun mergeAppIntoFolder(fromIndex: Int, targetFolderIndex: Int): HomeEditDraft {
         if (fromIndex !in entries.indices || targetFolderIndex !in entries.indices || fromIndex == targetFolderIndex) {
             return this
         }
-        val appEntry = entries[fromIndex] as? HomeEditEntry.App ?: return this
+        val dropped = entries[fromIndex]
         val targetFolder = entries[targetFolderIndex] as? HomeEditEntry.Folder ?: return this
+        val member = when (dropped) {
+            is HomeEditEntry.App -> favoriteToFolderApp(dropped.favorite)
+            is HomeEditEntry.Shortcut -> shortcutToFolderApp(dropped.shortcut)
+            is HomeEditEntry.Folder -> return this
+        }
 
         val existingApps = folderApps[targetFolder.id].orEmpty()
-        val fav = appEntry.favorite
-        val favKey = "${fav.packageName}|${fav.userHandleString.ifBlank { "0" }}"
-        val updatedList = if (existingApps.any { it.appKey == favKey }) {
+        val updatedList = if (existingApps.any { it.memberKey == member.memberKey }) {
             existingApps
         } else {
-            existingApps + FolderApp(
-                folderId = targetFolder.id,
-                position = existingApps.size,
-                packageName = fav.packageName,
-                activityClassName = fav.activityClassName,
-                displayName = fav.displayName,
-                userHandleString = fav.userHandleString.ifBlank { "0" },
-            )
+            existingApps + member.copy(folderId = targetFolder.id, position = existingApps.size)
         }
         val normalizedList = updatedList.mapIndexed { idx, item ->
             item.copy(folderId = targetFolder.id, position = idx)
@@ -126,9 +150,18 @@ data class HomeEditDraft(
         val tempId = nextTempFolderId
         val normalizedName = normalizeFolderName(name, fallbackName)
         val cleanApps = sanitizeFolderApps(tempId, apps, privateKeys)
-        val addedKeys = cleanApps.mapTo(HashSet()) { it.appKey }
+        val addedAppKeys = cleanApps
+            .filterNot { it.isShortcut }
+            .mapTo(HashSet()) { it.appKey }
+        val addedShortcutKeys = cleanApps
+            .filter { it.isShortcut }
+            .mapTo(HashSet()) { it.shortcutTopLevelKey }
         val filteredEntries = entries.filterNot { entry ->
-            entry is HomeEditEntry.App && entry.topLevelAppKey in addedKeys
+            when (entry) {
+                is HomeEditEntry.App -> entry.topLevelAppKey in addedAppKeys
+                is HomeEditEntry.Shortcut -> entry.shortcut.shortcutKey in addedShortcutKeys
+                is HomeEditEntry.Folder -> false
+            }
         }
         return copy(
             entries = filteredEntries + HomeEditEntry.Folder(
@@ -154,7 +187,12 @@ data class HomeEditDraft(
         if (entries.none { it is HomeEditEntry.Folder && it.id == folderId }) return this
         val normalizedName = normalizeFolderName(name, fallbackName)
         val cleanApps = sanitizeFolderApps(folderId, apps, privateKeys)
-        val addedKeys = cleanApps.mapTo(HashSet()) { it.appKey }
+        val addedAppKeys = cleanApps
+            .filterNot { it.isShortcut }
+            .mapTo(HashSet()) { it.appKey }
+        val addedShortcutKeys = cleanApps
+            .filter { it.isShortcut }
+            .mapTo(HashSet()) { it.shortcutTopLevelKey }
         val updatedEntries = entries.mapNotNull { entry ->
             when (entry) {
                 is HomeEditEntry.Folder -> if (entry.id == folderId) {
@@ -166,8 +204,8 @@ data class HomeEditDraft(
                 } else {
                     entry
                 }
-                is HomeEditEntry.App -> if (entry.topLevelAppKey in addedKeys) null else entry
-                is HomeEditEntry.Shortcut -> entry
+                is HomeEditEntry.App -> if (entry.topLevelAppKey in addedAppKeys) null else entry
+                is HomeEditEntry.Shortcut -> if (entry.shortcut.shortcutKey in addedShortcutKeys) null else entry
             }
         }
         return copy(
@@ -181,24 +219,41 @@ data class HomeEditDraft(
         if (folderIndex < 0) return this
         val contained = folderApps[folderId].orEmpty().sortedBy { it.position }
         val existingTopKeys = entries.mapNotNullTo(HashSet()) { entry ->
-            (entry as? HomeEditEntry.App)?.topLevelAppKey
+            when (entry) {
+                is HomeEditEntry.App -> entry.topLevelAppKey
+                is HomeEditEntry.Shortcut -> entry.shortcut.shortcutKey
+                is HomeEditEntry.Folder -> null
+            }
         }
 
         val expandedEntries = ArrayList<HomeEditEntry>(contained.size)
         for (item in contained) {
-            val key = item.appKey
-            if (!existingTopKeys.add(key)) continue
-            expandedEntries.add(
-                HomeEditEntry.App(
-                    FavoriteApp(
-                        position = 0,
-                        packageName = item.packageName,
-                        activityClassName = item.activityClassName,
-                        displayName = item.displayName,
-                        userHandleString = item.userHandleString.ifBlank { "0" },
+            val shortcutId = item.shortcutId.takeIf { it.isNotEmpty() }
+            if (shortcutId == null) {
+                val key = item.appKey
+                if (!existingTopKeys.add(key)) continue
+                expandedEntries.add(
+                    HomeEditEntry.App(
+                        FavoriteApp(
+                            position = 0,
+                            packageName = item.packageName,
+                            activityClassName = item.activityClassName,
+                            displayName = item.displayName,
+                            userHandleString = item.userHandleString.ifBlank { "0" },
+                        )
                     )
                 )
-            )
+            } else {
+                val shortcut = HomeShortcut(
+                    position = 0,
+                    packageName = item.packageName,
+                    shortcutId = shortcutId,
+                    label = item.displayName,
+                    userHandleString = item.userHandleString.ifBlank { "0" },
+                )
+                if (!existingTopKeys.add(shortcut.shortcutKey)) continue
+                expandedEntries.add(HomeEditEntry.Shortcut(shortcut))
+            }
         }
 
         val mutableEntries = ArrayList<HomeEditEntry>(entries.size - 1 + expandedEntries.size)
@@ -291,7 +346,16 @@ internal fun HomeEditDraft.reorderedByHomeKeys(orderedKeys: List<String>): HomeE
 private val HomeEditEntry.App.topLevelAppKey: String
     get() = "${favorite.packageName}|${favorite.userHandleString.ifBlank { "0" }}"
 
-private fun sanitizeFolderApps(
+/** Key of a folder member that names a top-level entry: shortcut key for shortcuts, appKey for apps. */
+private val FolderApp.shortcutTopLevelKey: String
+    get() = homeShortcutKey(packageName, userHandleString.ifBlank { "0" }, shortcutId.orEmpty())
+
+/**
+ * Drops Private Space members and duplicates, normalizes the user serial, and renumbers
+ * positions. Duplicates are judged by [FolderApp.memberKey], so an app and a shortcut of the
+ * same package (or two browser shortcuts of one package) all stay distinct members.
+ */
+internal fun sanitizeFolderApps(
     folderId: Long,
     apps: List<FolderApp>,
     privateKeys: Set<String>,
@@ -300,15 +364,14 @@ private fun sanitizeFolderApps(
     val result = ArrayList<FolderApp>(apps.size)
     for (item in apps) {
         val normalizedUser = item.userHandleString.ifBlank { "0" }
-        val key = "${item.packageName}|$normalizedUser"
-        if (key in privateKeys || !seen.add(key)) continue
-        result.add(
-            item.copy(
-                folderId = folderId,
-                position = result.size,
-                userHandleString = normalizedUser,
-            )
+        val normalized = item.copy(
+            folderId = folderId,
+            position = result.size,
+            userHandleString = normalizedUser,
+            shortcutId = item.shortcutId,
         )
+        if (normalized.appKey in privateKeys || !seen.add(normalized.memberKey)) continue
+        result.add(normalized)
     }
     return result
 }

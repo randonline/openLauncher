@@ -687,4 +687,89 @@ class LauncherBackupTest {
         assertEquals("always and never\nstay curious", plan.prefValues[PrefsRepository.HEADER_SAYINGS])
         assertEquals(HeaderSayingsCycle.HOURLY.id, plan.prefValues[PrefsRepository.HEADER_SAYINGS_CYCLE])
     }
+
+    @Test
+    fun `folder shortcut members round-trip and coexist with their owning app`() {
+        val home = exportHome(
+            favorites = emptyList(),
+            folders = listOf(HomeFolder(id = 1, name = "AI", position = 0)),
+            folderApps = listOf(
+                FolderApp(
+                    folderId = 1,
+                    position = 0,
+                    packageName = "com.vanadium.browser",
+                    activityClassName = "com.vanadium.browser.Main",
+                    displayName = "Vanadium",
+                    userHandleString = "0",
+                ),
+                FolderApp(
+                    folderId = 1,
+                    position = 1,
+                    packageName = "com.vanadium.browser",
+                    displayName = "Grok",
+                    userHandleString = "0",
+                    shortcutId = "web-grok",
+                ),
+                FolderApp(
+                    folderId = 1,
+                    position = 2,
+                    packageName = "com.vanadium.browser",
+                    displayName = "Octopus",
+                    userHandleString = "0",
+                    shortcutId = "web-octopus",
+                ),
+            ),
+            profiles = oldPhone,
+        )
+        val decoded = roundTrip(
+            LauncherBackup(
+                appVersion = null,
+                language = null,
+                settings = BackupSettingValues(),
+                home = home,
+                todos = null,
+            ),
+        )
+        val folder = decoded.home.filterIsInstance<BackupHomeEntry.Folder>().single()
+        assertEquals(listOf(null, "web-grok", "web-octopus"), folder.apps.map { it.shortcutId })
+
+        val plan = planRestore(decoded, target(listOf(app("com.vanadium.browser"))))
+        val members = plan.folders.single().apps
+        assertEquals(
+            listOf(
+                "com.vanadium.browser|0",
+                "com.vanadium.browser|0|web-grok",
+                "com.vanadium.browser|0|web-octopus",
+            ),
+            members.map { it.memberKey },
+        )
+        assertEquals(listOf("Vanadium", "Grok", "Octopus"), members.map { it.displayName })
+    }
+
+    @Test
+    fun `old backups without shortcutId restore folder apps unchanged`() {
+        val legacy = """
+            {
+              "format": "openlauncher-backup",
+              "version": 1,
+              "settings": {},
+              "home": [
+                {
+                  "type": "folder",
+                  "name": "Tools",
+                  "apps": [
+                    {"package": "com.vanadium.browser", "profile": "personal", "name": "Vanadium"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = (decodeLauncherBackup(legacy) as BackupDecodeResult.Success).backup
+        val folder = decoded.home.filterIsInstance<BackupHomeEntry.Folder>().single()
+        assertNull(folder.apps.single().shortcutId)
+        val plan = planRestore(decoded, target(listOf(app("com.vanadium.browser"))))
+        val member = plan.folders.single().apps.single()
+        assertEquals("", member.shortcutId)
+        assertEquals("com.vanadium.browser|0", member.memberKey)
+    }
 }

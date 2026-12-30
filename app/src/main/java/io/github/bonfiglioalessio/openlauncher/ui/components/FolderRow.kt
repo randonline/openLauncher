@@ -64,6 +64,26 @@ import io.github.bonfiglioalessio.openlauncher.util.LocalIsHomeSurface
 import io.github.bonfiglioalessio.openlauncher.util.loadFolderCustomIconBitmap
 import kotlin.math.roundToInt
 
+/** One cell of the folder preview: a plain app icon or a shortcut's own icon. */
+internal sealed interface FolderPreviewItem {
+    data class App(val app: AppInfo) : FolderPreviewItem
+    data class Shortcut(val app: AppInfo?, val shortcutId: String) : FolderPreviewItem
+}
+
+/** First four members of a folder preview: apps, then shortcut members (each slot shows its own icon). */
+internal fun folderPreviewItems(folder: HomeEntry.Folder, limit: Int = 4): List<FolderPreviewItem> {
+    val items = ArrayList<FolderPreviewItem>(minOf(limit, folder.apps.size + folder.shortcutItems.size))
+    for (app in folder.apps) {
+        if (items.size >= limit) return items
+        items.add(FolderPreviewItem.App(app))
+    }
+    for (shortcut in folder.shortcutItems) {
+        if (items.size >= limit) return items
+        items.add(FolderPreviewItem.Shortcut(shortcut.app, shortcut.shortcut.shortcutId))
+    }
+    return items
+}
+
 @Composable
 fun FolderPreviewIcon(
     apps: List<AppInfo>,
@@ -73,6 +93,7 @@ fun FolderPreviewIcon(
     modifier: Modifier = Modifier,
     customIcon: String? = null,
     iconStyle: FolderIconStyle = FolderIconStyle.CARD,
+    shortcutItems: List<FolderPreviewItem> = emptyList(),
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val bare = iconStyle == FolderIconStyle.BARE
@@ -114,7 +135,11 @@ fun FolderPreviewIcon(
             )
             return@Box
         }
-        val previewApps = apps.take(4)
+        val previewApps: List<FolderPreviewItem> = if (shortcutItems.isNotEmpty()) {
+            shortcutItems.take(4)
+        } else {
+            apps.take(4).map { FolderPreviewItem.App(it) }
+        }
         if (previewApps.isEmpty()) {
             Icon(
                 painter = painterResource(R.drawable.ic_folder),
@@ -149,13 +174,17 @@ fun FolderPreviewIcon(
 
 @Composable
 private fun MiniFolderSlot(
-    app: AppInfo?,
+    item: FolderPreviewItem?,
     iconSize: Dp,
 ) {
-    if (app != null) {
-        AppIcon(app = app, size = iconSize)
-    } else {
-        Spacer(modifier = Modifier.size(iconSize))
+    when (item) {
+        is FolderPreviewItem.App -> AppIcon(app = item.app, size = iconSize)
+        is FolderPreviewItem.Shortcut -> if (item.app != null) {
+            ShortcutIcon(app = item.app, shortcutId = item.shortcutId, size = iconSize)
+        } else {
+            Spacer(modifier = Modifier.size(iconSize))
+        }
+        null -> Spacer(modifier = Modifier.size(iconSize))
     }
 }
 
@@ -270,6 +299,11 @@ fun FolderRow(
             ) {
                 FolderPreviewIcon(
                     apps = folder.apps,
+                    shortcutItems = if (folder.shortcutItems.isNotEmpty()) {
+                        folderPreviewItems(folder)
+                    } else {
+                        emptyList()
+                    },
                     boxSize = 32.dp,
                     iconSize = 12.dp,
                     cornerRadius = 8.dp,

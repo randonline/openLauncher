@@ -354,6 +354,7 @@ fun HomeScreen(
                     userHandleString = app.userHandleString.ifBlank { "0" },
                 )
             }
+            .distinctBy { it.memberKey }
         val tempId = nextSortFolderId
         nextSortFolderId = tempId - 1L
         val normalizedName = normalizeFolderName(name, folderFallbackName)
@@ -368,9 +369,13 @@ fun HomeScreen(
             showNewFolderSheet = false
             return
         }
-        val addedKeys = cleanApps.mapTo(HashSet()) { it.appKey }
+        val addedKeys = cleanApps.mapTo(HashSet()) { it.memberKey }
         val movedEntries = sortFavorites.filter { entry ->
-            entry is HomeEntry.App && entry.appInfo.appKey in addedKeys
+            when (entry) {
+                is HomeEntry.App -> entry.appInfo.appKey in addedKeys
+                is HomeEntry.Shortcut -> entry.shortcut.shortcutKey in addedKeys
+                is HomeEntry.Folder -> false
+            }
         }
         pendingSortFolders.add(
             PendingSortFolder(
@@ -383,14 +388,18 @@ fun HomeScreen(
             )
         )
         sortFavorites.removeAll { entry ->
-            entry is HomeEntry.App && entry.appInfo.appKey in addedKeys
+            when (entry) {
+                is HomeEntry.App -> entry.appInfo.appKey in addedKeys
+                is HomeEntry.Shortcut -> entry.shortcut.shortcutKey in addedKeys
+                is HomeEntry.Folder -> false
+            }
         }
         sortFavorites.add(
             HomeEntry.Folder(
                 id = tempId,
                 name = normalizedName,
                 position = sortFavorites.size,
-                apps = cleanApps.mapNotNull { sortAllAppsByKey[it.appKey] },
+                apps = cleanApps.filterNot { it.isShortcut }.mapNotNull { sortAllAppsByKey[it.appKey] },
                 totalStoredCount = cleanApps.size,
                 customIcon = customIcon,
             )
@@ -699,7 +708,10 @@ fun HomeScreen(
                 homeEntries.forEach { entry ->
                     when (entry) {
                         is HomeEntry.App -> add(entry.appInfo)
-                        is HomeEntry.Folder -> addAll(entry.apps.take(4))
+                        is HomeEntry.Folder -> {
+                            addAll(entry.apps.take(4))
+                            addAll(entry.shortcutItems.take(4).mapNotNull { it.app })
+                        }
                         is HomeEntry.Shortcut -> add(entry.app)
                     }
                 }
@@ -1508,6 +1520,7 @@ fun HomeScreen(
                             initialName = "",
                             initialApps = emptyList(),
                             allApps = allApps,
+                            homeShortcuts = homeShortcuts,
                             onSave = { name, apps, placement, customIcon ->
                                 addPendingFolder(name, apps, placement, customIcon)
                             },
@@ -2005,6 +2018,7 @@ fun HomeScreen(
             favoriteKeys = favoriteKeys,
             hiddenAppKeys = hiddenAppKeys,
             homeShortcutKeys = homeShortcutKeys,
+            homeShortcuts = homeShortcuts,
             homePrefs = homePrefs,
             allApps = allApps,
             activeIconPackKey = activeIconPackKey,

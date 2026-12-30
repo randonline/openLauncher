@@ -190,7 +190,12 @@ internal fun exportHome(
                     name = item.name,
                     apps = appsByFolder[item.id].orEmpty().mapNotNull { app ->
                         profiles.toPortable(app.packageName, app.userHandleString)?.let { key ->
-                            BackupApp(key, app.activityClassName, app.displayName)
+                            BackupApp(
+                                key = key,
+                                activityClassName = app.activityClassName,
+                                name = app.displayName,
+                                shortcutId = app.shortcutId.takeIf { it.isNotEmpty() },
+                            )
                         }
                     },
                     placement = item.resolvedPlacement.id,
@@ -370,8 +375,32 @@ internal fun planRestore(backup: LauncherBackup, target: RestoreTarget): Restore
                 )
             }
             is BackupHomeEntry.Folder -> {
-                val apps = entry.apps.mapNotNull { backupApp ->
-                    resolve(backupApp.key)?.takeIf { seen.add(it.appKey) }
+                // Apps and shortcut members use distinct member keys (an app and a browser
+                // shortcut of the same package, or two web apps of one browser, can coexist).
+                val seenMembers = HashSet<String>()
+                val members = ArrayList<FolderApp>()
+                for (backupApp in entry.apps) {
+                    val app = resolve(backupApp.key) ?: continue
+                    val shortcutId = backupApp.shortcutId?.takeIf { it.isNotEmpty() }
+                    val memberKey = if (shortcutId == null) {
+                        app.appKey
+                    } else {
+                        "${app.appKey}|$shortcutId"
+                    }
+                    if (!seenMembers.add(memberKey)) continue
+                    // A top-level app appears once: the first place the backup lists it.
+                    if (shortcutId == null && !seen.add(app.appKey)) continue
+                    members.add(
+                        FolderApp(
+                            folderId = 0L,
+                            position = members.size,
+                            packageName = app.packageName,
+                            activityClassName = if (shortcutId == null) app.activityClassName else null,
+                            displayName = if (shortcutId == null) app.appLabel else backupApp.name.ifBlank { app.appLabel },
+                            userHandleString = app.userSerialNumber.toString(),
+                            shortcutId = shortcutId.orEmpty(),
+                        )
+                    )
                 }
                 folders.add(
                     RestoredFolder(
@@ -379,16 +408,7 @@ internal fun planRestore(backup: LauncherBackup, target: RestoreTarget): Restore
                         position = position++,
                         placement = FolderPlacement.fromId(entry.placement).id,
                         customIcon = entry.customIcon,
-                        apps = apps.mapIndexed { index, app ->
-                            FolderApp(
-                                folderId = 0L,
-                                position = index,
-                                packageName = app.packageName,
-                                activityClassName = app.activityClassName,
-                                displayName = app.appLabel,
-                                userHandleString = app.userSerialNumber.toString(),
-                            )
-                        },
+                        apps = members,
                     ),
                 )
             }

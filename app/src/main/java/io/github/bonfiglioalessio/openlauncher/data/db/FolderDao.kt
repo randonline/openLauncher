@@ -61,17 +61,33 @@ interface FolderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFolderApps(apps: List<FolderApp>)
 
+    /** Removes the plain app row of a folder; shortcut rows of the same package stay. */
     @Query(
         "DELETE FROM folder_apps WHERE folderId = :folderId AND packageName = :packageName " +
+            "AND shortcutId = '' " +
             "AND (userHandleString = :userHandleString OR (:userHandleString = '0' AND userHandleString = ''))"
     )
     suspend fun deleteAppFromFolder(folderId: Long, packageName: String, userHandleString: String)
+
+    /** Removes one shortcut member row of a folder; the plain app row of the same package stays. */
+    @Query(
+        "DELETE FROM folder_apps WHERE folderId = :folderId AND packageName = :packageName " +
+            "AND shortcutId = :shortcutId " +
+            "AND (userHandleString = :userHandleString OR (:userHandleString = '0' AND userHandleString = ''))"
+    )
+    suspend fun deleteShortcutFromFolder(folderId: Long, packageName: String, shortcutId: String, userHandleString: String)
 
     @Query(
         "DELETE FROM folder_apps WHERE packageName = :packageName " +
             "AND (userHandleString = :userHandleString OR (:userHandleString = '0' AND userHandleString = ''))"
     )
     suspend fun deleteAppsByPackageAndUser(packageName: String, userHandleString: String)
+
+    @Query(
+        "DELETE FROM folder_apps WHERE packageName = :packageName AND shortcutId = :shortcutId " +
+            "AND (userHandleString = :userHandleString OR (:userHandleString = '0' AND userHandleString = ''))"
+    )
+    suspend fun deleteShortcutByPackageAndUser(packageName: String, shortcutId: String, userHandleString: String)
 
     @Query("DELETE FROM folder_apps WHERE folderId = :folderId")
     suspend fun deleteAllAppsInFolder(folderId: Long)
