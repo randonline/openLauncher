@@ -12,8 +12,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +60,7 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.headerSayingNeedsOwnLine
 import io.github.bonfiglioalessio.openlauncher.util.localEpochDay
 import io.github.bonfiglioalessio.openlauncher.util.resolveHeaderSayingIndex
 import io.github.bonfiglioalessio.openlauncher.util.customAppFontVersion
@@ -247,46 +250,127 @@ fun ClockBatteryHeader(
                 tapAdvances = tapAdvances,
             )
         }
-        Row(
-            modifier = Modifier.padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = dateAnnotated,
-                style = dateLineStyle,
-                color = LocalOverlayText.current.text,
-                maxLines = 1,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDateClick,
-                ),
-            )
-            if (sayingIndex >= 0) {
-                val sayingAnnotated = remember(headerSayings, sayingIndex, overlayTextColor) {
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
-                            append("  ·  ")
-                        }
-                        withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
-                            append(headerSayings[sayingIndex])
-                        }
+        val dateClickModifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onDateClick,
+        )
+        if (sayingIndex < 0) {
+            // No sayings: the header looks exactly as it did before Header sayings existed.
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = dateAnnotated,
+                    style = dateLineStyle,
+                    color = overlayTextColor,
+                    maxLines = 1,
+                    modifier = dateClickModifier,
+                )
+            }
+        } else {
+            val sayingText = headerSayings[sayingIndex]
+            val sayingWithSeparatorAnnotated = remember(sayingText, overlayTextColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
+                        append("  ·  ")
+                    }
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                        append(sayingText)
                     }
                 }
-                Text(
-                    text = sayingAnnotated,
-                    style = dateLineStyle,
-                    color = LocalOverlayText.current.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { tapAdvances += 1 },
-                        ),
+            }
+            val sayingOwnLineAnnotated = remember(sayingText, overlayTextColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                        append(sayingText)
+                    }
+                }
+            }
+            val textMeasurer = rememberTextMeasurer()
+            // Measure the date and the inline saying (separator included) once per text/style/locale,
+            // then decide inline vs own line for the width the header actually gets.
+            val dateWidthPx = remember(textMeasurer, dateAnnotated, dateLineStyle) {
+                textMeasurer
+                    .measure(text = dateAnnotated, style = dateLineStyle, maxLines = 1, softWrap = false)
+                    .size
+                    .width
+            }
+            val sayingWithSeparatorWidthPx = remember(
+                textMeasurer,
+                sayingWithSeparatorAnnotated,
+                dateLineStyle,
+            ) {
+                textMeasurer
+                    .measure(
+                        text = sayingWithSeparatorAnnotated,
+                        style = dateLineStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    .size
+                    .width
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) {
+                val maxWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+                val sayingNeedsOwnLine = headerSayingNeedsOwnLine(
+                    dateWidth = dateWidthPx,
+                    sayingWithSeparatorWidth = sayingWithSeparatorWidthPx,
+                    maxWidth = maxWidthPx,
                 )
+                if (!sayingNeedsOwnLine) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = dateAnnotated,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            maxLines = 1,
+                            modifier = dateClickModifier,
+                        )
+                        Text(
+                            text = sayingWithSeparatorAnnotated,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { tapAdvances += 1 },
+                                ),
+                        )
+                    }
+                } else {
+                    Column {
+                        Text(
+                            text = dateAnnotated,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            maxLines = 1,
+                            modifier = dateClickModifier,
+                        )
+                        // Full saying under the date line, wrapping as needed with no separator
+                        // and no ellipsis. fillMaxWidth starts it at the date line's start edge.
+                        Text(
+                            text = sayingOwnLineAnnotated,
+                            style = dateLineStyle,
+                            color = overlayTextColor,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { tapAdvances += 1 },
+                                ),
+                        )
+                    }
+                }
             }
         }
     }

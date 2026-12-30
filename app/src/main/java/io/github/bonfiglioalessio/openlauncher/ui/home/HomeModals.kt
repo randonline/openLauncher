@@ -1,5 +1,6 @@
 package io.github.bonfiglioalessio.openlauncher.ui.home
 
+import android.os.Process
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderOpenStyle
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
+import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.TodoTask
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
 import io.github.bonfiglioalessio.openlauncher.data.notification.AppNotificationPreview
@@ -67,6 +69,8 @@ internal class HomeModalState {
     var modalApp by mutableStateOf<AppInfo?>(null)
     var modalFolderContextId by mutableStateOf<Long?>(null)
     var modalShortcut by mutableStateOf<HomeEntry.Shortcut?>(null)
+    /** A shortcut member of a folder, long-pressed in the folder sheet. */
+    var modalFolderShortcut by mutableStateOf<HomeEntry.ShortcutItem?>(null)
     var openFolderId by mutableStateOf<Long?>(null)
     var editingFolderId by mutableStateOf<Long?>(null)
     var addToFolderApp by mutableStateOf<AppInfo?>(null)
@@ -106,6 +110,7 @@ internal class HomeModalState {
         modalApp = null
         modalFolderContextId = null
         modalShortcut = null
+        modalFolderShortcut = null
         openFolderId = null
         editingFolderId = null
         addToFolderApp = null
@@ -142,6 +147,7 @@ internal fun BoxScope.HomeModalsHost(
     favoriteKeys: Set<String>,
     hiddenAppKeys: Set<String>,
     homeShortcutKeys: Set<String>,
+    homeShortcuts: List<HomeShortcut> = emptyList(),
     homePrefs: HomePrefs,
     allApps: List<AppInfo>,
     activeIconPackKey: String?,
@@ -267,6 +273,42 @@ internal fun BoxScope.HomeModalsHost(
             onDismiss = { modals.modalShortcut = null },
         )
     }
+    val activeFolderShortcut = modals.modalFolderShortcut
+    if (activeFolderShortcut != null) {
+        val owner = activeFolderShortcut.app
+        ShortcutActionModal(
+            entry = HomeEntry.Shortcut(
+                position = 0,
+                shortcut = activeFolderShortcut.shortcut,
+                app = owner ?: AppInfo(
+                    appLabel = activeFolderShortcut.label,
+                    packageName = activeFolderShortcut.shortcut.packageName,
+                    activityClassName = null,
+                    userHandle = Process.myUserHandle(),
+                    userSerialNumber = activeFolderShortcut.shortcut.userSerial.toLongOrNull() ?: 0L,
+                ),
+                label = activeFolderShortcut.label,
+                isEnabled = activeFolderShortcut.isEnabled,
+                disabledMessage = activeFolderShortcut.disabledMessage,
+            ),
+            onRemoveFromHome = {
+                modals.modalFolderShortcut = null
+                viewModel.removeFolderShortcut(activeFolderShortcut)
+            },
+            onOpenApp = { owner?.let { onLaunchApp(it, false) } },
+            onAppInfo = {
+                owner?.let { app ->
+                    viewModel.notifyAppInfoOpened(app)
+                    context.openAppInfo(
+                        packageName = app.packageName,
+                        activityClassName = app.activityClassName,
+                        userHandle = app.userHandle,
+                    )
+                }
+            },
+            onDismiss = { modals.modalFolderShortcut = null },
+        )
+    }
 
     // 6b. Home Folder Popup Sheet
     val activePopupFolder = modals.openFolderId?.let { id ->
@@ -307,6 +349,16 @@ internal fun BoxScope.HomeModalsHost(
                     modals.openFolderId = null
                     modals.modalFolderContextId = shownFolder.id
                     modals.modalApp = app
+                },
+                onShortcutClick = { item, unavailableText ->
+                    modals.openFolderId = null
+                    if (!viewModel.launchFolderShortcut(item)) {
+                        context.showToast(item.disabledMessage ?: unavailableText)
+                    }
+                },
+                onShortcutLongClick = { item ->
+                    modals.openFolderId = null
+                    modals.modalFolderShortcut = item
                 },
                 onEditFolder = {
                     modals.openFolderId = null
@@ -357,6 +409,7 @@ internal fun BoxScope.HomeModalsHost(
                         initialPlacement = activeEditingFolder.resolvedPlacement,
                         initialCustomIcon = activeEditingFolder.customIcon,
                         allApps = allApps,
+                        homeShortcuts = homeShortcuts,
                         folderWidget = activeEditingFolder.storedWidget,
                         resolvedFolderWidget = resolvedFolderWidgets[activeEditingFolder.id],
                         folderWidgetHeight = activeEditingFolder.resolvedWidgetHeight,

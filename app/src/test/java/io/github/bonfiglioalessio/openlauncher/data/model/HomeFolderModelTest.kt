@@ -233,4 +233,52 @@ class HomeFolderModelTest {
         assertNull(entries[1].widget)
         assertEquals(WidgetCarouselHeight.MEDIUM, entries[1].widgetHeight)
     }
+
+    @Test
+    fun `buildFolderEntries resolves shortcut members with live state and keeps same-package web apps apart`() {
+        val vanadium = app("Vanadium", "com.vanadium.browser")
+        val folder = HomeFolder(id = 1L, name = "AI", position = 0)
+        val rows = listOf(
+            FolderApp(1L, 0, "com.vanadium.browser", "com.vanadium.browser.MainActivity", "Vanadium", "0"),
+            FolderApp(1L, 1, "com.vanadium.browser", null, "Grok old", "0", shortcutId = "web-grok"),
+            FolderApp(1L, 2, "com.vanadium.browser", null, "Octopus", "0", shortcutId = "web-octopus"),
+            // The app deleted this shortcut: missing from the live map, so not shown.
+            FolderApp(1L, 3, "com.vanadium.browser", null, "Gone", "0", shortcutId = "web-gone"),
+            // Duplicate member row is collapsed.
+            FolderApp(1L, 4, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),
+        )
+        val live = mapOf(
+            homeShortcutKey("com.vanadium.browser", "0", "web-grok") to LiveShortcut(label = "Grok"),
+            homeShortcutKey("com.vanadium.browser", "0", "web-octopus") to
+                LiveShortcut(label = "Octopus", isEnabled = false, disabledMessage = "Unavailable"),
+        )
+
+        val entry = buildFolderEntries(listOf(folder), rows, listOf(vanadium), live).single()
+        assertEquals(listOf("Vanadium"), entry.apps.map { it.appLabel })
+        assertEquals(listOf("web-grok", "web-octopus"), entry.shortcutItems.map { it.shortcut.shortcutId })
+        assertEquals(listOf("Grok", "Octopus"), entry.shortcutItems.map { it.label })
+        assertEquals(listOf(true, false), entry.shortcutItems.map { it.isEnabled })
+        assertEquals("Unavailable", entry.shortcutItems[1].disabledMessage)
+        assertEquals(vanadium.appKey, entry.shortcutItems[0].app?.appKey)
+        assertEquals(5, entry.totalStoredCount)
+        assertTrue(entry.hasMembers)
+
+        // Without access to the system (live map null) stored labels are kept and nothing is hidden.
+        val offline = buildFolderEntries(listOf(folder), rows, listOf(vanadium), null).single()
+        assertEquals(listOf("Grok old", "Octopus", "Gone"), offline.shortcutItems.map { it.label })
+    }
+
+    @Test
+    fun `buildFolderEntries keeps a shortcut member when its owning app is unavailable but still on Home`() {
+        val folder = HomeFolder(id = 1L, name = "AI", position = 0)
+        val rows = listOf(
+            FolderApp(1L, 0, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),
+        )
+        val live = mapOf(homeShortcutKey("com.vanadium.browser", "0", "web-grok") to LiveShortcut(label = "Grok"))
+        val entry = buildFolderEntries(listOf(folder), rows, emptyList(), live).single()
+        assertTrue(entry.apps.isEmpty())
+        assertEquals(1, entry.shortcutItems.size)
+        assertNull(entry.shortcutItems.single().app)
+        assertEquals("Grok", entry.shortcutItems.single().label)
+    }
 }

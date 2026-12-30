@@ -58,7 +58,9 @@ import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
+import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.MAX_FOLDER_NAME_LENGTH
+import io.github.bonfiglioalessio.openlauncher.data.model.homeShortcutKey
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
 import io.github.bonfiglioalessio.openlauncher.data.model.WIDGET_CORNER_RADIUS_AUTO
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
@@ -72,7 +74,9 @@ import io.github.bonfiglioalessio.openlauncher.data.widget.resolveWidgetCornerRa
 import io.github.bonfiglioalessio.openlauncher.ui.components.AppIcon
 import io.github.bonfiglioalessio.openlauncher.ui.components.FolderIconPickerBody
 import io.github.bonfiglioalessio.openlauncher.ui.components.FolderPreviewIcon
+import io.github.bonfiglioalessio.openlauncher.ui.components.FolderPreviewItem
 import io.github.bonfiglioalessio.openlauncher.ui.components.LocalIconPackKey
+import io.github.bonfiglioalessio.openlauncher.ui.components.ShortcutIcon
 import io.github.bonfiglioalessio.openlauncher.ui.components.dragHandle
 import io.github.bonfiglioalessio.openlauncher.ui.components.rememberDragDropListState
 import io.github.bonfiglioalessio.openlauncher.ui.theme.LocalSheetColors
@@ -85,6 +89,8 @@ fun EditFolderSheet(
     initialName: String,
     initialApps: List<FolderApp>,
     allApps: List<AppInfo>,
+    /** Pinned Home shortcuts (including browser web apps) that can be added as members. */
+    homeShortcuts: List<HomeShortcut> = emptyList(),
     onSave: (name: String, apps: List<FolderApp>, placement: FolderPlacement, customIcon: String?) -> Unit,
     onUngroup: (() -> Unit)?,
     onDelete: (() -> Unit)?,
@@ -128,11 +134,21 @@ fun EditFolderSheet(
     val selectableByKey = remember(selectableApps) {
         selectableApps.associateBy { it.appKey }
     }
+    val selectableAppKeys = remember(selectableByKey) { selectableByKey.keys }
     val appsByKey = remember(allApps) {
         allApps.filterNot { it.isPrivateSpace }.associateBy { it.appKey }
     }
     val appsByPkg = remember(allApps) {
         allApps.filterNot { it.isPrivateSpace }.associateBy { it.packageName }
+    }
+    val privateAppKeys = remember(allApps) {
+        allApps.filter { it.isPrivateSpace }.mapTo(HashSet()) { it.appKey }
+    }
+    val selectableShortcuts = remember(homeShortcuts, privateAppKeys) {
+        homeShortcuts.filterNot { it.appKey in privateAppKeys }
+    }
+    val shortcutsByKey = remember(selectableShortcuts) {
+        selectableShortcuts.associateBy { it.shortcutKey }
     }
 
     val viewState = when {
@@ -279,8 +295,17 @@ fun EditFolderSheet(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 val iconRowShape = RoundedCornerShape(12.dp)
-                val previewApps = folderAppsList.mapNotNull { item ->
-                    selectableByKey[item.appKey] ?: appsByKey[item.appKey]
+                val previewItems = folderAppsList.mapNotNull { item ->
+                    val shortcutId = item.shortcutId.takeIf { it.isNotEmpty() }
+                    if (shortcutId != null) {
+                        FolderPreviewItem.Shortcut(
+                            app = appsByKey[item.appKey],
+                            shortcutId = shortcutId,
+                        )
+                    } else {
+                        (selectableByKey[item.appKey] ?: appsByKey[item.appKey])
+                            ?.let { FolderPreviewItem.App(it) }
+                    }
                 }.take(4)
                 Row(
                     modifier = Modifier
@@ -293,7 +318,8 @@ fun EditFolderSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FolderPreviewIcon(
-                        apps = previewApps,
+                        apps = emptyList(),
+                        shortcutItems = previewItems,
                         boxSize = 30.dp,
                         iconSize = 11.dp,
                         cornerRadius = 8.dp,
@@ -518,10 +544,23 @@ fun EditFolderSheet(
                     ) {
                         itemsIndexed(
                             items = folderAppsList,
-                            key = { _, item -> item.appKey },
+                            key = { _, item -> item.memberKey },
                         ) { index, item ->
                             val isDragging = dragDropState.draggingItemIndex == index
+                            val shortcutId = item.shortcutId.takeIf { it.isNotEmpty() }
                             val resolved = appsByKey[item.appKey]
+                            val shortcut = if (shortcutId != null) {
+                                shortcutsByKey[homeShortcutKey(item.packageName, item.userHandleString, shortcutId)]
+                                    ?: HomeShortcut(
+                                        position = 0,
+                                        packageName = item.packageName,
+                                        shortcutId = shortcutId,
+                                        label = item.displayName,
+                                        userHandleString = item.userHandleString,
+                                    )
+                            } else {
+                                null
+                            }
                             val rowShape = RoundedCornerShape(12.dp)
                             Row(
                                 modifier = Modifier
@@ -549,7 +588,31 @@ fun EditFolderSheet(
                                 val hasWorkUser = resolved?.isWorkProfile == true ||
                                     (item.userHandleString.isNotBlank() && item.userHandleString != "0")
                                 val isDimmed = resolved == null || resolved.isProfilePaused
-                                if (resolved != null) {
+                                if (shortcut != null) {
+                                    if (resolved != null) {
+                                        ShortcutIcon(
+                                            app = resolved,
+                                            shortcutId = shortcut.shortcutId,
+                                            size = 28.dp,
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(SheetInk.copy(alpha = 0.08f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_folder),
+                                                contentDescription = null,
+                                                tint = SheetInk.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                } else if (resolved != null) {
                                     Box(
                                         modifier = if (resolved.isProfilePaused) Modifier.alpha(0.55f) else Modifier,
                                     ) {
@@ -577,13 +640,22 @@ fun EditFolderSheet(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = resolved?.appLabel ?: item.displayName,
+                                        text = shortcut?.label?.takeIf { it.isNotBlank() }
+                                            ?: resolved?.appLabel
+                                            ?: item.displayName,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = SheetInk.copy(alpha = if (isDimmed) 0.68f else 1f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     val subtitle = when {
+                                        shortcut != null && resolved == null && hasWorkUser ->
+                                            stringResource(R.string.work_paused_label)
+                                        shortcut != null && resolved == null ->
+                                            stringResource(R.string.shortcut_unavailable)
+                                        shortcut != null && resolved?.isWorkProfile == true ->
+                                            stringResource(R.string.work_section_title)
+                                        shortcut != null -> resolved?.appLabel
                                         resolved?.isProfilePaused == true && resolved.isWorkProfile ->
                                             stringResource(R.string.work_paused_label)
                                         resolved?.isProfilePaused == true ->
@@ -607,7 +679,7 @@ fun EditFolderSheet(
                                     }
                                 }
                                 IconButton(
-                                    onClick = { folderAppsList.removeAll { it.appKey == item.appKey } },
+                                    onClick = { folderAppsList.removeAll { it.memberKey == item.memberKey } },
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
@@ -682,14 +754,25 @@ fun EditFolderSheet(
             }
             EditFolderView.APP_PICKER -> {
             var pickerQuery by remember { mutableStateOf("") }
-            var selectedKeys by remember(showingPicker) {
-                mutableStateOf(folderAppsList.map { it.appKey }.toSet())
+            // Selected members are tracked by memberKey so shortcuts and their owning apps do not collide.
+            var selectedKeys: Set<String> by remember(showingPicker) {
+                mutableStateOf(folderAppsList.mapTo(HashSet<String>()) { it.memberKey })
             }
 
             val normalizedQuery = remember(pickerQuery) { normalizeAppLabel(pickerQuery.trim()) }
             val filteredApps = remember(selectableApps, normalizedQuery) {
                 if (normalizedQuery.isEmpty()) selectableApps
                 else selectableApps.filter { it.normalizedLabel.contains(normalizedQuery) }
+            }
+            val filteredShortcuts = remember(selectableShortcuts, normalizedQuery) {
+                if (normalizedQuery.isEmpty()) {
+                    selectableShortcuts
+                } else {
+                    selectableShortcuts.filter { shortcut ->
+                        normalizeAppLabel(shortcut.label.ifBlank { shortcut.packageName })
+                            .contains(normalizedQuery)
+                    }
+                }
             }
 
             Column(
@@ -724,11 +807,15 @@ fun EditFolderSheet(
                     )
                     TextButton(
                         onClick = {
+                            val selectableKeys = selectableAppKeys +
+                                selectableShortcuts.mapTo(HashSet()) { it.shortcutKey }
+                            // A plain app row is keyed by its appKey, a shortcut row by its shortcutKey;
+                            // folderAppsList rows use memberKey, which equals one of those two.
                             val kept = folderAppsList.filter { item ->
-                                item.appKey !in selectableByKey || item.appKey in selectedKeys
+                                item.memberKey !in selectableKeys || item.memberKey in selectedKeys
                             }
-                            val keptKeys = kept.mapTo(HashSet()) { it.appKey }
-                            val added = selectableApps
+                            val keptKeys = kept.mapTo(HashSet()) { it.memberKey }
+                            val addedApps = selectableApps
                                 .asSequence()
                                 .filter { it.appKey in selectedKeys && it.appKey !in keptKeys }
                                 .map { app ->
@@ -742,8 +829,27 @@ fun EditFolderSheet(
                                     )
                                 }
                                 .toList()
+                            val addedShortcuts = selectableShortcuts
+                                .asSequence()
+                                .filter { it.shortcutKey in selectedKeys && it.shortcutKey !in keptKeys }
+                                .map { shortcut ->
+                                    FolderApp(
+                                        folderId = 0L,
+                                        position = 0,
+                                        packageName = shortcut.packageName,
+                                        activityClassName = null,
+                                        displayName = shortcut.label,
+                                        userHandleString = shortcut.userSerial,
+                                        shortcutId = shortcut.shortcutId,
+                                    )
+                                }
+                                .toList()
                             folderAppsList.clear()
-                            folderAppsList.addAll((kept + added).mapIndexed { idx, app -> app.copy(position = idx) })
+                            folderAppsList.addAll(
+                                (kept + addedApps + addedShortcuts).mapIndexed { idx, app ->
+                                    app.copy(position = idx)
+                                }
+                            )
                             showingPicker = false
                         },
                     ) {
@@ -814,6 +920,72 @@ fun EditFolderSheet(
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
+                    if (filteredShortcuts.isNotEmpty()) {
+                        item(key = "shortcut_section_header") {
+                            Text(
+                                text = stringResource(R.string.search_section_shortcuts),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SheetInk.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            )
+                        }
+                        items(
+                            items = filteredShortcuts,
+                            key = { "picker_shortcut:${it.shortcutKey}" },
+                        ) { shortcut ->
+                            val checked = shortcut.shortcutKey in selectedKeys
+                            val owner = appsByKey[shortcut.appKey]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        selectedKeys = if (checked) {
+                                            selectedKeys - shortcut.shortcutKey
+                                        } else {
+                                            selectedKeys + shortcut.shortcutKey
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (owner != null) {
+                                    ShortcutIcon(
+                                        app = owner,
+                                        shortcutId = shortcut.shortcutId,
+                                        size = 30.dp,
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.size(30.dp))
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = shortcut.label.ifBlank {
+                                            owner?.appLabel ?: shortcut.packageName
+                                        },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = SheetInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = owner?.appLabel ?: stringResource(R.string.shortcut_unavailable),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SheetInk.copy(alpha = 0.55f),
+                                    )
+                                }
+                                Icon(
+                                    painter = painterResource(
+                                        if (checked) R.drawable.ic_checkbox_checked else R.drawable.ic_checkbox_unchecked
+                                    ),
+                                    contentDescription = null,
+                                    tint = SheetInk.copy(alpha = if (checked) 1f else 0.55f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
                     items(
                         items = filteredApps,
                         key = { it.appKey },

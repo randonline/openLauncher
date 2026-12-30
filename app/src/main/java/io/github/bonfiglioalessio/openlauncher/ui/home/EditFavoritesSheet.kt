@@ -52,6 +52,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.ui.components.AppIcon
 import io.github.bonfiglioalessio.openlauncher.ui.components.ShortcutIcon
 import io.github.bonfiglioalessio.openlauncher.ui.components.FolderPreviewIcon
+import io.github.bonfiglioalessio.openlauncher.ui.components.FolderPreviewItem
 import io.github.bonfiglioalessio.openlauncher.ui.components.dragHandle
 import io.github.bonfiglioalessio.openlauncher.ui.components.rememberDragDropListState
 import io.github.bonfiglioalessio.openlauncher.ui.theme.SheetInk
@@ -111,6 +112,7 @@ fun EditFavoritesSheet(
                     initialName = "",
                     initialApps = emptyList(),
                     allApps = allApps,
+                    homeShortcuts = shortcuts,
                     onSave = { name, apps, placement, customIcon ->
                         draft = draft.createDraftFolder(
                             name = name,
@@ -141,6 +143,7 @@ fun EditFavoritesSheet(
                     initialPlacement = targetFolder?.resolvedPlacement ?: FolderPlacement.HOME,
                     initialCustomIcon = targetFolder?.customIcon,
                     allApps = allApps,
+                    homeShortcuts = shortcuts,
                     onSave = { name, apps, placement, customIcon ->
                         draft = draft.updateDraftFolder(
                             folderId = mode.folderId,
@@ -449,8 +452,18 @@ fun EditFavoritesSheet(
 
                                     is HomeEditEntry.Folder -> {
                                         val rawFolderApps = draft.folderApps[entry.id].orEmpty()
-                                        val resolvedPreviewApps = remember(rawFolderApps, allAppsByKey) {
-                                            rawFolderApps.mapNotNull { allAppsByKey[it.appKey] }
+                                        val resolvedPreviewItems = remember(rawFolderApps, allAppsByKey) {
+                                            rawFolderApps.mapNotNull { item ->
+                                                val shortcutId = item.shortcutId.takeIf { it.isNotEmpty() }
+                                                if (shortcutId != null) {
+                                                    FolderPreviewItem.Shortcut(
+                                                        app = allAppsByKey[item.appKey],
+                                                        shortcutId = shortcutId,
+                                                    )
+                                                } else {
+                                                    allAppsByKey[item.appKey]?.let { FolderPreviewItem.App(it) }
+                                                }
+                                            }
                                         }
                                         val rowBackground = when {
                                             isDropTarget -> SheetInk.copy(alpha = 0.14f)
@@ -489,7 +502,8 @@ fun EditFavoritesSheet(
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             FolderPreviewIcon(
-                                                apps = resolvedPreviewApps,
+                                                apps = emptyList(),
+                                                shortcutItems = resolvedPreviewItems.take(4),
                                                 boxSize = 26.dp,
                                                 iconSize = 10.dp,
                                                 cornerRadius = 7.dp,

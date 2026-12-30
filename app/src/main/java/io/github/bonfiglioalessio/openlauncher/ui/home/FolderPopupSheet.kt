@@ -1,8 +1,11 @@
 package io.github.bonfiglioalessio.openlauncher.ui.home
 
 import android.widget.FrameLayout
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -51,10 +55,69 @@ import io.github.bonfiglioalessio.openlauncher.data.notification.HubNotification
 import io.github.bonfiglioalessio.openlauncher.data.widget.HomeWidgetHostManager
 import io.github.bonfiglioalessio.openlauncher.data.widget.OpenLauncherAppWidgetHostView
 import io.github.bonfiglioalessio.openlauncher.ui.components.ExpandableAppRow
+import io.github.bonfiglioalessio.openlauncher.ui.components.HomeShortcutRow
 import io.github.bonfiglioalessio.openlauncher.ui.components.InlineNotificationActions
+import io.github.bonfiglioalessio.openlauncher.ui.theme.LocalOverlayText
 import io.github.bonfiglioalessio.openlauncher.ui.theme.SheetInk
 import io.github.bonfiglioalessio.openlauncher.ui.theme.SheetOnInk
 import kotlin.math.roundToInt
+
+/**
+ * A shortcut member row inside a folder sheet. Without an owning app it cannot be launched and
+ * is drawn dimmed with its stored label (same as a paused profile on Home).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderShortcutRow(
+    item: HomeEntry.ShortcutItem,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val owner = item.app
+    if (owner != null) {
+        HomeShortcutRow(
+            entry = HomeEntry.Shortcut(
+                position = 0,
+                shortcut = item.shortcut,
+                app = owner,
+                label = item.label,
+                isEnabled = item.isEnabled,
+                disabledMessage = item.disabledMessage,
+            ),
+            onClick = onClick,
+            onLongClick = onLongClick,
+            iconSize = 36.dp,
+        )
+    } else {
+        val overlayText = LocalOverlayText.current
+        val bodyLarge = MaterialTheme.typography.bodyLarge
+        val labelStyle = remember(bodyLarge, overlayText) {
+            bodyLarge.copy(shadow = overlayText.shadow)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = 0.5f }
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+                .padding(top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.label,
+                style = labelStyle,
+                color = overlayText.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
 
 @Composable
 fun FolderPopupSheet(
@@ -67,6 +130,8 @@ fun FolderPopupSheet(
     inlineActions: InlineNotificationActions,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onShortcutClick: (HomeEntry.ShortcutItem, String) -> Unit,
+    onShortcutLongClick: (HomeEntry.ShortcutItem) -> Unit,
     onEditFolder: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,8 +176,8 @@ fun FolderPopupSheet(
                     Text(
                         text = pluralStringResource(
                             R.plurals.folder_apps_count,
-                            folder.apps.size,
-                            folder.apps.size,
+                            folder.totalStoredCount,
+                            folder.totalStoredCount,
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = SheetInk.copy(alpha = 0.80f),
@@ -184,12 +249,12 @@ fun FolderPopupSheet(
                     modifier = Modifier.matchParentSize(),
                 )
             }
-            if (folder.apps.isNotEmpty()) {
+            if (folder.hasMembers) {
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
 
-        if (folder.apps.isEmpty() && !hasWidget) {
+        if (!folder.hasMembers && !hasWidget) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -226,18 +291,29 @@ fun FolderPopupSheet(
                     )
                 }
             }
-        } else if (folder.apps.isNotEmpty()) {
+        } else if (folder.hasMembers) {
             val maxAppsHeight = when {
                 hasWidget && isPopupStyle -> 240.dp
                 hasWidget -> 280.dp
                 isPopupStyle -> 380.dp
                 else -> 420.dp
             }
+            val shortcutUnavailable = stringResource(R.string.shortcut_unavailable)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxAppsHeight),
             ) {
+                items(
+                    items = folder.shortcutItems,
+                    key = { "shortcut:${it.shortcut.shortcutKey}" },
+                ) { item ->
+                    FolderShortcutRow(
+                        item = item,
+                        onClick = { onShortcutClick(item, shortcutUnavailable) },
+                        onLongClick = { onShortcutLongClick(item) },
+                    )
+                }
                 items(
                     items = folder.apps,
                     key = { it.appKey },

@@ -58,6 +58,8 @@ data class BackupApp(
     val key: PortableAppKey,
     val activityClassName: String?,
     val name: String,
+    /** Set when this folder member is a pinned app shortcut (e.g. a browser web app). */
+    val shortcutId: String? = null,
 )
 
 sealed interface BackupHomeEntry {
@@ -229,6 +231,7 @@ private fun appToJson(app: BackupApp, type: String? = null): JSONObject {
         .put("profile", app.key.profile.id)
         .put("name", app.name)
     app.activityClassName?.let { json.put("activity", it) }
+    app.shortcutId?.let { json.put("shortcutId", it) }
     return json
 }
 
@@ -391,6 +394,7 @@ private fun decodeApp(json: JSONObject): BackupApp? {
         key = PortableAppKey(pkg, profile),
         activityClassName = json.optStringOrNull("activity")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 255 },
         name = json.optStringOrNull("name")?.take(200).orEmpty(),
+        shortcutId = json.optStringOrNull("shortcutId")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 },
     )
 }
 

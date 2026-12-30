@@ -454,4 +454,183 @@ class HomeFolderRepositoryTest {
         assertTrue(favoriteDao.getAllFavoritesOnce().isEmpty())
     }
 
+    private fun browserShortcut(id: String, label: String = id, serial: String = "0") = HomeShortcut(
+        position = 0,
+        packageName = "com.vanadium.browser",
+        shortcutId = id,
+        label = label,
+        userHandleString = serial,
+    )
+
+    @Test
+    fun `saveHomeLayout persists shortcut folder members, keeps two web apps apart and removes them from top level`() = runTest {
+        val grok = browserShortcut("web-grok", "Grok")
+        val octopus = browserShortcut("web-octopus", "Octopus")
+        repo.addHomeShortcut(grok)
+        repo.addHomeShortcut(octopus)
+        val folderId = repo.createFolder("AI", listOf(app("Vanadium", "com.vanadium.browser")), "Folder")
+
+        val stored = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+        )
+        val folderIndex = stored.entries.indexOfFirst { it is HomeEditEntry.Folder }
+        val grokIndex = stored.entries.indexOfFirst { it.stableKey == "shortcut:com.vanadium.browser|0|web-grok" }
+        val octopusIndex = stored.entries.indexOfFirst { it.stableKey == "shortcut:com.vanadium.browser|0|web-octopus" }
+        assertTrue(grokIndex >= 0 && octopusIndex >= 0 && folderIndex >= 0)
+        val withGrok = stored.mergeAppIntoFolder(grokIndex, folderIndex)
+        val folderIndex2 = withGrok.entries.indexOfFirst { it is HomeEditEntry.Folder }
+        val octopusIndex2 = withGrok.entries.indexOfFirst { it.stableKey == "shortcut:com.vanadium.browser|0|web-octopus" }
+        val merged = withGrok.mergeAppIntoFolder(octopusIndex2, folderIndex2)
+
+        repo.saveHomeLayout(merged, "Folder")
+
+        assertTrue("Two same-package shortcuts in a folder must not collapse", db.homeShortcutDao().getAllOnce().isEmpty())
+        val members = folderDao.getAppsForFolder(folderId)
+        assertEquals(
+            listOf(
+                "com.vanadium.browser|0",
+                "com.vanadium.browser|0|web-grok",
+                "com.vanadium.browser|0|web-octopus",
+            ),
+            members.map { it.memberKey },
+        )
+        assertEquals(listOf("Grok", "Octopus"), members.filter { it.isShortcut }.map { it.displayName })
+
+        // Reload from storage: the draft reconstructs the same members and can save again.
+        val reloaded = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+        )
+        assertEquals(listOf("folder:$folderId"), reloaded.entries.map { it.stableKey })
+        assertEquals(
+            listOf(
+                "com.vanadium.browser|0",
+                "com.vanadium.browser|0|web-grok",
+                "com.vanadium.browser|0|web-octopus",
+            ),
+            reloaded.folderApps[folderId]?.map { it.memberKey },
+        )
+        repo.saveHomeLayout(reloaded, "Folder")
+        assertEquals(3, folderDao.getAppsForFolder(folderId).size)
+    }
+
+    @Test
+    fun `saveHomeLayout removes a top-level shortcut when the draft has it only as a folder member`() = runTest {
+        val grok = browserShortcut("web-grok", "Grok")
+        repo.addHomeShortcut(grok)
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        val draft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+        )
+        // Drop Grok into the folder through the draft API (what the edit sheet's drag does).
+        val folderIndex = draft.entries.indexOfFirst { it is HomeEditEntry.Folder }
+        val shortcutIndex = draft.entries.indexOfFirst { it is HomeEditEntry.Shortcut }
+        repo.saveHomeLayout(draft.mergeAppIntoFolder(shortcutIndex, folderIndex), "Folder")
+
+        assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
+        assertEquals(
+            listOf("com.vanadium.browser|0|web-grok"),
+            folderDao.getAppsForFolder(folderId).map { it.memberKey },
+        )
+    }
+
+    @Test
+    fun `ungroupFolder returns shortcut members to top-level Home with fresh positions`() = runTest {
+        val folderId = repo.createFolder("AI", listOf(app("A", "com.a")), "Folder")
+        val favB = app("B", "com.b")
+        repo.toggleTopLevelFavorite(favB)
+        // Seed two shortcut folder members directly (as a restored/migrated layout would have).
+        folderDao.upsertFolderApps(
+            listOf(
+                FolderApp(folderId, 1, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),
+                FolderApp(folderId, 2, "com.vanadium.browser", null, "Octopus", "0", shortcutId = "web-octopus"),
+            )
+        )
+
+        repo.ungroupFolder(folderId)
+
+        assertTrue(folderDao.getAllFoldersOnce().isEmpty())
+        assertTrue(folderDao.getAllFolderAppsOnce().isEmpty())
+        val topShortcuts = db.homeShortcutDao().getAllOnce()
+        assertEquals(
+            listOf(
+                "com.vanadium.browser|0|web-grok" to "Grok",
+                "com.vanadium.browser|0|web-octopus" to "Octopus",
+            ),
+            topShortcuts.sortedBy { it.shortcutId }.map { it.shortcutKey to it.label },
+        )
+        // Positions stay unique across favorites, folders and shortcuts.
+        val positions = favoriteDao.getAllFavoritesOnce().map { it.position } + topShortcuts.map { it.position }
+        assertEquals(positions.size, positions.toSet().size)
+    }
+
+    @Test
+    fun `detachShortcutFromFolder returns a member to top-level and prunes deleted shortcuts`() = runTest {
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        val grok = browserShortcut("web-grok", "Grok")
+        val octopus = browserShortcut("web-octopus", "Octopus")
+        folderDao.upsertFolderApps(
+            listOf(
+                FolderApp(folderId, 0, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),
+                FolderApp(folderId, 1, "com.vanadium.browser", null, "Octopus", "0", shortcutId = "web-octopus"),
+            )
+        )
+
+        repo.detachShortcutFromFolder(grok)
+        assertEquals(
+            listOf("com.vanadium.browser|0|web-octopus"),
+            folderDao.getAppsForFolder(folderId).map { it.memberKey },
+        )
+        assertEquals(listOf("com.vanadium.browser|0|web-grok"), db.homeShortcutDao().getAllOnce().map { it.shortcutKey })
+
+        // Detaching again when it is already top-level does not duplicate the row.
+        repo.detachShortcutFromFolder(grok)
+        assertEquals(1, db.homeShortcutDao().getAllOnce().size)
+
+        // Deleting the app's shortcut prunes the folder member too.
+        repo.pruneRemovedShortcut("com.vanadium.browser", "web-octopus", octopus.userSerial)
+        assertTrue(folderDao.getAppsForFolder(folderId).isEmpty())
+
+        // Detaching a top-level shortcut that is also a member keeps a single top-level row.
+        folderDao.upsertFolderApps(
+            listOf(FolderApp(folderId, 0, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"))
+        )
+        repo.detachShortcutFromFolder(grok)
+        assertEquals(1, db.homeShortcutDao().getAllOnce().size)
+        assertTrue(folderDao.getAppsForFolder(folderId).isEmpty())
+    }
+
+    @Test
+    fun `updateFolder clears top-level shortcuts whose members were added and keeps plain apps`() = runTest {
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        repo.addHomeShortcut(browserShortcut("web-grok", "Grok"))
+        repo.toggleTopLevelFavorite(app("Vanadium", "com.vanadium.browser"))
+
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = listOf(
+                FolderApp(folderId, 0, "com.vanadium.browser", null, "Grok", "0", shortcutId = "web-grok"),
+                FolderApp(folderId, 1, "com.vanadium.browser", "com.vanadium.browser.Main", "Vanadium", "0"),
+                FolderApp(folderId, 2, "com.vanadium.browser", null, "Duplicate", "0", shortcutId = "web-grok"),
+            ),
+            fallbackName = "Folder",
+        )
+
+        assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
+        assertTrue(favoriteDao.getAllFavoritesOnce().isEmpty())
+        assertEquals(
+            listOf("com.vanadium.browser|0|web-grok", "com.vanadium.browser|0"),
+            folderDao.getAppsForFolder(folderId).map { it.memberKey },
+        )
+    }
+
 }
