@@ -44,6 +44,36 @@ class HomeFolderRepository @Inject constructor(
      */
     fun observeAllShortcutRows(): Flow<List<HomeShortcut>> = shortcutDao.observeAllWithFolderMembers()
 
+    /**
+     * All stored shortcut rows enriched with [FolderShortcut] membership rows. Membership rows
+     * whose shortcut has no [HomeShortcut] row (e.g. legacy data) become folder-only rows so they
+     * can still be resolved into folders. Returns all shortcuts when [memberships] is empty.
+     */
+    fun mergeShortcutRowsWithFolderMemberships(
+        shortcutRows: List<HomeShortcut>,
+        memberships: List<FolderShortcut>,
+    ): List<HomeShortcut> {
+        if (memberships.isEmpty()) return shortcutRows
+        val knownKeys = shortcutRows.mapTo(HashSet()) { it.shortcutKey }
+        val merged = ArrayList<HomeShortcut>(shortcutRows.size + memberships.size)
+        merged.addAll(shortcutRows)
+        val seenLegacy = HashSet<String>()
+        for (membership in memberships) {
+            if (membership.shortcutKey in knownKeys || !seenLegacy.add(membership.shortcutKey)) continue
+            merged.add(
+                HomeShortcut(
+                    position = membership.position,
+                    packageName = membership.packageName,
+                    shortcutId = membership.shortcutId,
+                    label = "",
+                    userHandleString = membership.userSerial,
+                    placement = ShortcutPlacement.FOLDER_ONLY.id,
+                )
+            )
+        }
+        return merged
+    }
+
     fun observeAllFolderShortcuts(): Flow<List<FolderShortcut>> = folderDao.observeAllFolderShortcuts()
 
     /** Next free Home position: favorites, folders and shortcuts share one ordering. */
