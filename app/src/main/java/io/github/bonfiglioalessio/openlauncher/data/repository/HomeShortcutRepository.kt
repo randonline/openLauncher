@@ -351,9 +351,13 @@ class HomeShortcutRepository @Inject constructor(
 
     private companion object {
         const val TAG = "HomeShortcuts"
-        const val ALL_SHORTCUT_FLAGS = LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
+        // Browser-created web apps can be dropped from the current launcher's pinned set after a
+        // launcher switch but still be present in Android's shortcut cache. Include cached entries
+        // when resolving stored rows so a cached ShortcutInfo can be re-pinned instead of hidden.
+        val ALL_SHORTCUT_FLAGS: Int = LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
             LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
-            LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+            LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+            (if (android.os.Build.VERSION.SDK_INT >= 30) LauncherApps.ShortcutQuery.FLAG_MATCH_CACHED else 0)
     }
 }
 
