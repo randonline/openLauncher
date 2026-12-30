@@ -25,10 +25,25 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30])
 class HomeShortcutRepositoryResumeTest {
 
     private val primaryProfile = mockk<UserHandle>()
+
+    private fun queryTestFlags(query: LauncherApps.ShortcutQuery): Int {
+        val fields = query.javaClass.declaredFields
+        for (field in fields) {
+            field.isAccessible = true
+            val value = runCatching { field.get(query) }.getOrNull()
+            if (value is Int) return value
+        }
+        return 0
+    }
     private val browserPackage = "app.vanadium.browser"
     private val shortcutId = "web-grok"
 
@@ -66,6 +81,7 @@ class HomeShortcutRepositoryResumeTest {
         val initialPermissionChecked = CountDownLatch(1)
         val pinnedByPackage = ConcurrentHashMap<String, Set<String>>()
         val pinCalls = CopyOnWriteArrayList<Pair<String, Set<String>>>()
+        val queryFlags = CopyOnWriteArrayList<Int>()
 
         val launcherApps = mockk<LauncherApps>(relaxed = true) {
             every { hasShortcutHostPermission() } answers {
@@ -75,13 +91,33 @@ class HomeShortcutRepositoryResumeTest {
             }
             every { profiles } returns listOf(primaryProfile)
             every { getShortcuts(any(), any()) } answers {
+                val query = firstArg<LauncherApps.ShortcutQuery>()
                 val user = secondArg<UserHandle>()
+                queryFlags += queryTestFlags(query)
                 if (user != primaryProfile) {
                     emptyList()
                 } else {
-                    pinnedByPackage.flatMap { (pkg, ids) ->
-                        ids.map { id -> fakeShortcutInfo(pkg, id, "Live $id") }
+                    val flags = queryFlags.last()
+                    // Android's ShortcutQuery match flags (stable platform constants):
+                    // FLAG_MATCH_PINNED = 1, FLAG_MATCH_DYNAMIC = 2, FLAG_MATCH_MANIFEST = 4,
+                    // FLAG_MATCH_CACHED = 8 (API 30+).
+                    val includesCached = flags and 8 != 0
+                    val includesPinned = flags and 1 != 0
+                    val pinned = if (includesPinned) {
+                        pinnedByPackage.flatMap { (pkg, ids) ->
+                            ids.map { id -> fakeShortcutInfo(pkg, id, "Live $id") }
+                        }
+                    } else {
+                        emptyList()
                     }
+                    // Simulate Android's cached shortcut entry: it is returned by a cached query
+                    // after the launcher switch even while OpenLauncher's own pinned set is empty.
+                    val cached = if (includesCached) {
+                        listOf(fakeShortcutInfo(browserPackage, shortcutId, "Cached Grok"))
+                    } else {
+                        emptyList()
+                    }
+                    pinned + cached
                 }
             }
             every { pinShortcuts(any(), any(), any()) } answers {
@@ -128,9 +164,14 @@ class HomeShortcutRepositoryResumeTest {
         assertFalse(runBlocking { repository.syncStoredShortcutsOnResume() })
         assertEquals(1, pinCalls.size)
 
-        // The folder web-app row is now returned by live lookup and still resolves in its folder.
+        // The folder web-app row is returned by live lookup (including cached flags) and still
+        // resolves in its folder after the host-permission transition.
         val live = runBlocking { repository.liveShortcuts(listOf(shortcutRow)) }
-        assertEquals(setOf(shortcutRow.shortcutKey), live?.keys)
+        assertEquals(
+            "cached flag missing; flags=$queryFlags",
+            setOf(shortcutRow.shortcutKey),
+            live?.keys,
+        )
         val folder = HomeFolder(id = 7L, name = "AI", position = 0)
         val membership = FolderShortcut(
             folderId = 7L,
