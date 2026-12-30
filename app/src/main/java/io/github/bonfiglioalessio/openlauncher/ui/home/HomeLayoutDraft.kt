@@ -71,6 +71,50 @@ data class HomeEditDraft(
     fun storedShortcut(shortcutKey: String): HomeShortcut? =
         shortcutRows.firstOrNull { it.shortcutKey == shortcutKey }
 
+    /**
+     * Saves one folder edit atomically from the editor's current draft: the name, placement, icon,
+     * plain app members and selected folder shortcuts are applied in one draft update so a second
+     * callback can never overwrite the shortcut selection.
+     */
+    fun applyFolderEdit(
+        folderId: Long,
+        name: String,
+        apps: List<FolderApp>,
+        fallbackName: String,
+        privateKeys: Set<String> = emptySet(),
+        placement: FolderPlacement? = null,
+        customIcon: String? = null,
+        shortcuts: List<FolderShortcut>? = null,
+    ): HomeEditDraft = updateDraftFolder(
+        folderId = folderId,
+        name = name,
+        apps = apps,
+        fallbackName = fallbackName,
+        privateKeys = privateKeys,
+        placement = placement,
+        customIcon = customIcon,
+        shortcuts = shortcuts ?: shortcutsForFolder(folderId),
+    )
+
+    /** Applies a folder's selected shortcut memberships inside the outer layout draft. */
+    fun setFolderShortcutMembers(
+        folderId: Long,
+        shortcuts: List<FolderShortcut>,
+    ): HomeEditDraft {
+        val folder = entries
+            .filterIsInstance<HomeEditEntry.Folder>()
+            .firstOrNull { it.id == folderId } ?: return this
+        return applyFolderEdit(
+            folderId = folderId,
+            name = folder.name,
+            apps = folderApps[folderId].orEmpty(),
+            fallbackName = folder.name,
+            placement = folder.resolvedPlacement,
+            customIcon = folder.customIcon,
+            shortcuts = shortcuts,
+        )
+    }
+
     private fun withKnownShortcut(shortcut: HomeShortcut): List<HomeShortcut> =
         if (shortcutRows.any { it.shortcutKey == shortcut.shortcutKey }) shortcutRows
         else shortcutRows + shortcut

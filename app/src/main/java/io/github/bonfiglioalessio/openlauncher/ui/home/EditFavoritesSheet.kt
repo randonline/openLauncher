@@ -235,19 +235,11 @@ fun EditFavoritesSheet(
                     initialShortcuts = targetShortcutEntries,
                     availableShortcuts = availableShortcutEntries,
                     onSaveShortcuts = { saved ->
-                        draft = draft.updateDraftFolder(
-                            folderId = mode.folderId,
-                            name = targetFolder?.name.orEmpty(),
-                            apps = targetApps,
-                            fallbackName = folderFallbackName,
-                            privateKeys = privateKeys,
-                            placement = targetFolder?.resolvedPlacement,
-                            customIcon = targetFolder?.customIcon,
-                            shortcuts = saved,
-                        )
+                        draft = draft.setFolderShortcutMembers(mode.folderId, saved)
                     },
                     onSave = { name, apps, placement, customIcon ->
-                        draft = draft.updateDraftFolder(
+                        val currentDraft = draft
+                        draft = currentDraft.updateDraftFolder(
                             folderId = mode.folderId,
                             name = name,
                             apps = apps,
@@ -255,6 +247,7 @@ fun EditFavoritesSheet(
                             privateKeys = privateKeys,
                             placement = placement,
                             customIcon = customIcon,
+                            shortcuts = currentDraft.shortcutsForFolder(mode.folderId),
                         )
                         editingDraftFolderId = null
                     },

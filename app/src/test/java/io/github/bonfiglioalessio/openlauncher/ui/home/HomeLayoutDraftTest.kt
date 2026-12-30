@@ -321,4 +321,80 @@ class HomeLayoutDraftTest {
         )
         assertEquals(listOf(9L), ungrouped.ungroupedFolderIds.toList())
     }
+
+    @Test
+    fun `folder editor save retains selected shortcut membership after the outer folder save`() {
+        val folder = HomeFolder(id = 9L, name = "singularity", position = 0)
+        val grok = HomeShortcut(position = 1, packageName = "app.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val octopus = HomeShortcut(position = 2, packageName = "app.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok, octopus),
+            folderShortcutsByFolderId = mapOf(9L to emptyList()),
+        )
+        val selected = FolderShortcut(
+            folderId = 0L,
+            position = 0,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-grok",
+            userHandleString = "0",
+        )
+        val afterSelection = initial.setFolderShortcutMembers(9L, listOf(selected))
+        assertEquals(listOf("web-grok"), afterSelection.shortcutsForFolder(9L).map { it.shortcutId })
+
+        // Mirrors EditFolderSheet's two callbacks: onSaveShortcuts followed by onSave.
+        val afterSave = afterSelection.applyFolderEdit(
+            folderId = 9L,
+            name = "singularity",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = afterSelection.shortcutsForFolder(9L),
+        )
+        assertEquals(listOf("web-grok"), afterSave.shortcutsForFolder(9L).map { it.shortcutId })
+        assertEquals(
+            listOf("folder:9", "shortcut:app.vanadium.browser|0|web-octopus"),
+            afterSave.entries.map { it.stableKey },
+        )
+
+        // Removing the selected shortcut through the editor also persists in the outer draft.
+        val afterRemove = afterSave.setFolderShortcutMembers(9L, emptyList()).applyFolderEdit(
+            folderId = 9L,
+            name = "singularity",
+            apps = emptyList(),
+            fallbackName = "Folder",
+        )
+        assertTrue(afterRemove.shortcutsForFolder(9L).isEmpty())
+        assertEquals(
+            setOf("folder:9", "shortcut:app.vanadium.browser|0|web-octopus"),
+            afterRemove.entries.map { it.stableKey }.toSet(),
+        )
+    }
+
+    @Test
+    fun `a shortcut dropped onto a folder stays in the same draft through a later folder edit`() {
+        val folder = HomeFolder(id = 9L, name = "singularity", position = 0)
+        val grok = HomeShortcut(position = 1, packageName = "app.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok),
+            folderShortcutsByFolderId = mapOf(9L to emptyList()),
+        )
+        val dropped = initial.mergeAppIntoFolder(fromIndex = 1, targetFolderIndex = 0)
+        assertEquals(listOf("folder:9"), dropped.entries.map { it.stableKey })
+        assertEquals(listOf("web-grok"), dropped.shortcutsForFolder(9L).map { it.shortcutId })
+
+        val afterFolderSave = dropped.applyFolderEdit(
+            folderId = 9L,
+            name = "singularity",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = dropped.shortcutsForFolder(9L),
+        )
+        assertEquals(listOf("web-grok"), afterFolderSave.shortcutsForFolder(9L).map { it.shortcutId })
+        assertEquals(listOf("folder:9"), afterFolderSave.entries.map { it.stableKey })
+    }
 }
