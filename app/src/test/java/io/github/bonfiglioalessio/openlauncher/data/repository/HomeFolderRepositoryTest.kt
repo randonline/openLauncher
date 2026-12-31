@@ -1034,6 +1034,152 @@ class HomeFolderRepositoryTest {
     }
 
     @Test
+    fun `folder picker save adds an existing top-level Home shortcut once in mixed order and removes the standalone copy`() = runTest {
+        val hermes = app("Hermes Agent", "com.hermes")
+        val grokBot = app("Grok Bot", "com.grok.bot")
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok")
+        val octopus = webShortcut("web-octopus", "Octopus")
+        repo.addHomeShortcut(grok)
+        repo.addHomeShortcut(octopus)
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = listOf(
+                FolderApp(folderId, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+                FolderApp(folderId, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+            ),
+            fallbackName = "Folder",
+            shortcuts = listOf(FolderShortcut(folderId, 1, browser.packageName, "web-grok", "0")),
+        )
+        assertEquals(1, folderDao.getShortcutsForFolder(folderId).size)
+
+        // Simulate the folder editor picker result: the standalone top-level Octopus is checked and saved.
+        val currentContent = listOf(
+            FolderEditorOrderItem.App(hermes.appKey, "Hermes Agent"),
+            FolderEditorOrderItem.Shortcut(grok.shortcutKey, "Grok"),
+            FolderEditorOrderItem.App(grokBot.appKey, "Grok Bot"),
+        )
+        val availableShortcuts = listOf(grok, octopus)
+            .map { FolderEditorOrderItem.Shortcut(it.shortcutKey, it.label) }
+        val applied = io.github.bonfiglioalessio.openlauncher.data.model.applyFolderPickerSelection(
+            current = currentContent,
+            selectedAppKeys = setOf(hermes.appKey, grokBot.appKey),
+            selectedShortcutKeys = setOf(grok.shortcutKey, octopus.shortcutKey),
+            appKeyOf = { item -> (item as? FolderEditorOrderItem.App)?.key },
+            shortcutKeyOf = { item -> (item as? FolderEditorOrderItem.Shortcut)?.key },
+            app = { null },
+            shortcut = { key -> availableShortcuts.firstOrNull { it.key == key } },
+            appOrder = emptyList(),
+            shortcutOrder = availableShortcuts.map { it.key },
+        )
+        assertEquals(
+            listOf("Hermes Agent", "Grok", "Grok Bot", "Octopus"),
+            applied.map {
+                when (it) {
+                    is FolderEditorOrderItem.App -> it.label
+                    is FolderEditorOrderItem.Shortcut -> it.label
+                }
+            },
+        )
+        val savedApps = applied.mapIndexedNotNull { index, item ->
+            when (item) {
+                is FolderEditorOrderItem.App -> null
+                is FolderEditorOrderItem.Shortcut -> null
+            }
+        }.ifEmpty { folderDao.getAppsForFolder(folderId) }
+        val savedShortcuts = applied.mapIndexedNotNull { index, item ->
+            when (item) {
+                is FolderEditorOrderItem.App -> null
+                is FolderEditorOrderItem.Shortcut -> FolderShortcut(
+                    folderId = folderId,
+                    position = index,
+                    packageName = browser.packageName,
+                    shortcutId = item.key.substringAfterLast('|'),
+                    userHandleString = "0",
+                )
+            }
+        }
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = savedApps,
+            fallbackName = "Folder",
+            shortcuts = savedShortcuts,
+        )
+
+        assertEquals(listOf("web-grok", "web-octopus"), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+        assertEquals(listOf(1, 3), folderDao.getShortcutsForFolder(folderId).map { it.position })
+        val savedOrder = buildFolderEntries(
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAppsForFolder(folderId),
+            allApps = listOf(browser, hermes, grokBot),
+            folderShortcuts = folderDao.getShortcutsForFolder(folderId),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            liveShortcuts = mapOf(
+                grok.shortcutKey to LiveShortcut(label = "Grok"),
+                octopus.shortcutKey to LiveShortcut(label = "Octopus"),
+            ),
+        ).single().mixedItems.map { item ->
+            when (item) {
+                is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.App -> item.app.appLabel
+                is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.Shortcut -> item.shortcut.label
+            }
+        }
+        assertEquals(listOf("Hermes Agent", "Grok", "Grok Bot", "Octopus"), savedOrder)
+        val stored = db.homeShortcutDao().getAllOnce().single { it.shortcutId == "web-octopus" }
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, stored.resolvedPlacement)
+        assertTrue(
+            topLevelHomeShortcuts(
+                db.homeShortcutDao().getAllOnce(),
+                folderDao.getAllFoldersOnce(),
+                folderDao.getAllFolderShortcutsOnce(),
+            ).isEmpty(),
+        )
+        val rendered = buildHomeEntries(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            allApps = listOf(browser, hermes, grokBot),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            liveShortcuts = mapOf(
+                grok.shortcutKey to LiveShortcut(label = "Grok"),
+                octopus.shortcutKey to LiveShortcut(label = "Octopus"),
+            ),
+            folderShortcuts = folderDao.getAllFolderShortcutsOnce(),
+        )
+        assertEquals(
+            listOf("Grok", "Octopus"),
+            rendered.filterIsInstance<HomeEntry.Folder>().single().shortcuts.map { it.label },
+        )
+        assertTrue(rendered.filterIsInstance<HomeEntry.Shortcut>().isEmpty())
+
+        // Reload from persistence: one membership and the same mixed order survive reopening.
+        val reloaded = buildFolderEntries(
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            allApps = listOf(browser, hermes, grokBot),
+            folderShortcuts = folderDao.getAllFolderShortcutsOnce(),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            liveShortcuts = mapOf(
+                grok.shortcutKey to LiveShortcut(label = "Grok"),
+                octopus.shortcutKey to LiveShortcut(label = "Octopus"),
+            ),
+        ).single()
+        assertEquals(
+            listOf("Hermes Agent", "Grok", "Grok Bot", "Octopus"),
+            reloaded.mixedItems.map { item ->
+                when (item) {
+                    is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.App -> item.app.appLabel
+                    is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.Shortcut -> item.shortcut.label
+                }
+            },
+        )
+        assertEquals(1, folderDao.getShortcutsForFolder(folderId).count { it.shortcutId == "web-octopus" })
+    }
+
+    @Test
     fun `updateFolder and setFolderShortcuts collapse legacy duplicate shortcut rows`() = runTest {
         val browser = app("Vanadium", "app.vanadium.browser")
         val grok = webShortcut("web-grok", "Grok")
@@ -1184,4 +1330,9 @@ class HomeFolderRepositoryTest {
         assertTrue(favoriteDao.getAllFavoritesOnce().isEmpty())
     }
 
+}
+sealed interface FolderEditorOrderItem {
+    val key: String
+    data class App(override val key: String, val label: String) : FolderEditorOrderItem
+    data class Shortcut(override val key: String, val label: String) : FolderEditorOrderItem
 }

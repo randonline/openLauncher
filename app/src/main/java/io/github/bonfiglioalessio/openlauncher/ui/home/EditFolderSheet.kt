@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
+import io.github.bonfiglioalessio.openlauncher.data.model.applyFolderPickerSelection
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
@@ -790,6 +791,59 @@ fun EditFolderSheet(
                             normalizeAppLabel(entry.app.appLabel).contains(normalizedQuery)
                     }
             }
+            val buildPickerSavePayload: () -> Pair<List<FolderApp>, List<FolderShortcut>> = {
+                val updated: List<FolderContentItem> = applyFolderPickerSelection(
+                    current = folderContent,
+                    selectedAppKeys = selectedAppKeys,
+                    selectedShortcutKeys = selectedShortcutKeys,
+                    appKeyOf = { item -> (item as? FolderContentItem.App)?.app?.appKey },
+                    shortcutKeyOf = { item -> (item as? FolderContentItem.Shortcut)?.entry?.shortcut?.shortcutKey },
+                    app = { key: String ->
+                        val app = selectableByKey.getValue(key)
+                        FolderContentItem.App(
+                            FolderApp(
+                                folderId = 0L,
+                                position = 0,
+                                packageName = app.packageName,
+                                activityClassName = app.activityClassName,
+                                displayName = app.appLabel,
+                                userHandleString = app.userSerialNumber.toString(),
+                            ),
+                        )
+                    },
+                    shortcut = { key: String ->
+                        FolderContentItem.Shortcut(
+                            shortcutOptions.first { it.shortcut.shortcutKey == key },
+                        )
+                    },
+                    appOrder = selectableApps.map { it.appKey },
+                    shortcutOrder = shortcutOptions.map { it.shortcut.shortcutKey },
+                    keepMissingApps = { item: FolderContentItem ->
+                        val appKey = (item as? FolderContentItem.App)?.app?.appKey
+                        appKey != null && appKey !in selectableByKey
+                    },
+                )
+                folderContent.clear()
+                folderContent.addAll(updated)
+                val apps: List<FolderApp> = updated.mapIndexedNotNull { idx, item ->
+                    when (item) {
+                        is FolderContentItem.App -> item.app.copy(position = idx)
+                        is FolderContentItem.Shortcut -> null
+                    }
+                }
+                val shortcuts: List<FolderShortcut> = updated.mapIndexedNotNull { idx, item ->
+                    val sc = (item as? FolderContentItem.Shortcut)?.entry?.shortcut
+                        ?: return@mapIndexedNotNull null
+                    FolderShortcut(
+                        folderId = 0L,
+                        position = idx,
+                        packageName = sc.packageName,
+                        shortcutId = sc.shortcutId,
+                        userHandleString = sc.userSerial,
+                    )
+                }
+                apps to shortcuts
+            }
 
             Column(
                 modifier = Modifier
@@ -823,44 +877,12 @@ fun EditFolderSheet(
                     )
                     TextButton(
                         onClick = {
-                            val kept = folderContent.filter { item ->
-                                when (item) {
-                                    is FolderContentItem.App -> item.app.appKey in selectedAppKeys ||
-                                        item.app.appKey !in selectableByKey
-                                    is FolderContentItem.Shortcut -> item.entry.shortcut.shortcutKey in selectedShortcutKeys
-                                }
+                            val (apps, shortcuts) = buildPickerSavePayload()
+                            if (isNewFolder) {
+                                showingPicker = false
+                            } else {
+                                onSave(folderName, apps, placement, customIcon, shortcuts)
                             }
-                            val existingApps = kept.mapNotNull { (it as? FolderContentItem.App)?.app?.appKey }.toHashSet()
-                            val existingShortcuts = kept.mapNotNull {
-                                (it as? FolderContentItem.Shortcut)?.entry?.shortcut?.shortcutKey
-                            }.toHashSet()
-                            val addedApps = selectableApps
-                                .asSequence()
-                                .filter { it.appKey in selectedAppKeys && it.appKey !in existingApps }
-                                .map { app ->
-                                    FolderContentItem.App(
-                                        FolderApp(
-                                            folderId = 0L,
-                                            position = 0,
-                                            packageName = app.packageName,
-                                            activityClassName = app.activityClassName,
-                                            displayName = app.appLabel,
-                                            userHandleString = app.userSerialNumber.toString(),
-                                        ),
-                                    )
-                                }
-                                .toList()
-                            val addedShortcuts = shortcutOptions
-                                .asSequence()
-                                .filter {
-                                    it.shortcut.shortcutKey in selectedShortcutKeys &&
-                                        it.shortcut.shortcutKey !in existingShortcuts
-                                }
-                                .map { FolderContentItem.Shortcut(it) }
-                                .toList()
-                            folderContent.clear()
-                            folderContent.addAll(kept + addedApps + addedShortcuts)
-                            showingPicker = false
                         },
                     ) {
                         Text(
@@ -950,7 +972,7 @@ fun EditFolderSheet(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
-                                        selectedShortcutKeys = if (checked) {
+                                        selectedShortcutKeys = if (key in selectedShortcutKeys) {
                                             selectedShortcutKeys - key
                                         } else {
                                             selectedShortcutKeys + key
@@ -1012,7 +1034,7 @@ fun EditFolderSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    selectedAppKeys = if (checked) {
+                                    selectedAppKeys = if (app.appKey in selectedAppKeys) {
                                         selectedAppKeys - app.appKey
                                     } else {
                                         selectedAppKeys + app.appKey
@@ -1050,7 +1072,6 @@ fun EditFolderSheet(
                         }
                     }
                 }
-
             }
             }
             EditFolderView.ICON_PICKER -> {
