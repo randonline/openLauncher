@@ -320,30 +320,14 @@ class HomeViewModel internal constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    /** Top-level and folder-member shortcuts merged with any legacy membership rows. */
-    private val renderableShortcutRows: StateFlow<List<HomeShortcut>> = combine(
-        allShortcutRows,
-        folderShortcuts,
-    ) { rows, memberships ->
-        if (memberships.isEmpty()) {
-            rows
-        } else {
-            val merged = if (folderRepository != null) {
-                folderRepository.mergeShortcutRowsWithFolderMemberships(rows, memberships)
-            } else {
-                rows
-            }
-            merged.distinctBy { it.shortcutKey }
-        }
-    }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
     /**
-     * Live label/state of every renderable shortcut row (top-level and folder members). The live
-     * query only needs the rows that can be drawn: combined rows are a superset of home_shortcuts.
+     * Top-level and folder-member rows are all read by [HomeFolderRepository.observeAllShortcutRows]
+     * (the SQL query already adds legacy folder members missing from `home_shortcuts`), so no
+     * second in-memory merge is needed here. The live query only needs the rows that can be drawn:
+     * combined rows are a superset of home_shortcuts.
      */
     private val liveShortcuts: StateFlow<Map<String, LiveShortcut>?> = combine(
-        renderableShortcutRows,
+        allShortcutRows,
         shortcutRepository?.changes ?: flowOf(0),
     ) { rows, _ -> shortcutRepository?.liveShortcuts(rows) }
         .flowOn(ioDispatcher)
@@ -366,7 +350,7 @@ class HomeViewModel internal constructor(
         allFolderApps,
         labeledApps,
         folderShortcuts,
-        combine(renderableShortcutRows, liveShortcuts) { rows, live -> rows to live },
+        combine(allShortcutRows, liveShortcuts) { rows, live -> rows to live },
     ) { folderList, fApps, apps, fShortcuts, (shortcutRows, live) ->
         if (folderList.isEmpty()) emptyList()
         else buildFolderEntries(folderList, fApps, apps, fShortcuts, shortcutRows, live)
@@ -423,7 +407,7 @@ class HomeViewModel internal constructor(
         folders,
         allFolderApps,
         labeledApps,
-        combine(renderableShortcutRows, liveShortcuts, folderShortcuts) { rows, live, fShortcuts ->
+        combine(allShortcutRows, liveShortcuts, folderShortcuts) { rows, live, fShortcuts ->
             Triple(rows, live, fShortcuts)
         },
     ) { favs, folderList, fApps, apps, (shortcutRows, live, fShortcuts) ->
@@ -1046,13 +1030,6 @@ class HomeViewModel internal constructor(
         }
     }
 
-    fun setFolderShortcuts(folderId: Long, shortcuts: List<FolderShortcut>) {
-        val repo = folderRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            repo.setFolderShortcuts(folderId, shortcuts)
-        }
-    }
-
     /** Starts a Home shortcut; false when the system refused (e.g. not the default launcher). */
     fun launchHomeShortcut(entry: HomeEntry.Shortcut): Boolean {
         val repo = shortcutRepository ?: return false
@@ -1114,6 +1091,7 @@ class HomeViewModel internal constructor(
         fallbackName: String,
         placement: FolderPlacement? = null,
         customIcon: String? = null,
+        shortcuts: List<FolderShortcut>? = null,
     ) {
         val repo = folderRepository ?: return
         viewModelScope.launch(ioDispatcher) {
@@ -1125,6 +1103,7 @@ class HomeViewModel internal constructor(
                 privateKeys = currentPrivateAppKeys(),
                 placement = placement,
                 customIcon = customIcon,
+                shortcuts = shortcuts,
             )
         }
     }

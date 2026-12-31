@@ -233,9 +233,11 @@ class ShortcutPlacementAndFolderTest {
         repo.setShortcutPlacement(stored, onHome = false, inDrawer = false)
         assertEquals(ShortcutPlacement.FOLDER_ONLY, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
 
-        // Removing from folder deletes the orphaned FOLDER_ONLY shortcut.
+        // Removing from a Home folder returns the shortcut to top-level Home instead of deleting it.
         assertFalse(repo.toggleShortcutInFolder(db.homeShortcutDao().getAllOnce().single(), folderId))
-        assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
+        val afterRemoval = db.homeShortcutDao().getAllOnce().single()
+        assertEquals(ShortcutPlacement.HOME, afterRemoval.resolvedPlacement)
+        assertTrue(db.folderDao().getAllFolderShortcutsOnce().isEmpty())
 
         // Create again, put in folder, ungroup promotes it back to Home.
         repo.addHomeShortcut(sc.copy(placement = ShortcutPlacement.FOLDER_ONLY.id))

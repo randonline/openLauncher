@@ -6,6 +6,7 @@ import io.github.bonfiglioalessio.openlauncher.data.db.FolderDao
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
@@ -88,22 +89,6 @@ class HomeViewModelFolderTest {
         folderRepository = mockk(relaxed = true) {
             every { observeAllShortcutRows() } returns allShortcutRowsFlow
             every { observeAllFolderShortcuts() } returns folderShortcutsFlow
-            every { mergeShortcutRowsWithFolderMemberships(any(), any()) } answers {
-                val rows = firstArg<List<HomeShortcut>>()
-                val memberships = secondArg<List<FolderShortcut>>()
-                if (memberships.isEmpty()) return@answers rows
-                val known = rows.mapTo(HashSet()) { it.shortcutKey }
-                rows + memberships.filterNot { it.shortcutKey in known }.distinctBy { it.shortcutKey }.map {
-                    HomeShortcut(
-                        position = it.position,
-                        packageName = it.packageName,
-                        shortcutId = it.shortcutId,
-                        label = "",
-                        userHandleString = it.userSerial,
-                        placement = ShortcutPlacement.FOLDER_ONLY.id,
-                    )
-                }
-            }
         }
         shortcutRepository = mockk(relaxed = true) {
             every { shortcuts } returns homeShortcutsFlow
@@ -167,7 +152,7 @@ class HomeViewModelFolderTest {
     }
 
     @Test
-    fun `fresh home resolves browser shortcut members from folder_shortcuts without top-level home_shortcuts rows`() = runTest {
+    fun `fresh home resolves browser shortcut members from combined shortcut rows without top-level home_shortcuts rows`() = runTest {
         appListFlow.value = listOf(
             app("Vanadium", "app.vanadium.browser"),
             app("WhatsApp", "com.whatsapp"),
@@ -184,9 +169,27 @@ class HomeViewModelFolderTest {
             FolderShortcut(folderId = 7L, position = 0, packageName = "app.vanadium.browser", shortcutId = grokId, userHandleString = "0"),
             FolderShortcut(folderId = 7L, position = 1, packageName = "app.vanadium.browser", shortcutId = octopusId, userHandleString = "0"),
         )
-        // Restart state: top-level rows are absent, only folder_shortcuts membership exists.
+        // Restart state: no top-level home_shortcuts row exists; the combined observation query
+        // emits the folder members as folder-only rows.
         homeShortcutsFlow.value = emptyList()
-        allShortcutRowsFlow.value = emptyList()
+        allShortcutRowsFlow.value = listOf(
+            HomeShortcut(
+                position = 0,
+                packageName = "app.vanadium.browser",
+                shortcutId = grokId,
+                label = "",
+                userHandleString = "0",
+                placement = ShortcutPlacement.FOLDER_ONLY.id,
+            ),
+            HomeShortcut(
+                position = 1,
+                packageName = "app.vanadium.browser",
+                shortcutId = octopusId,
+                label = "",
+                userHandleString = "0",
+                placement = ShortcutPlacement.FOLDER_ONLY.id,
+            ),
+        )
 
         // Drive the eager flows like a fresh ViewModel, then inspect the values Home renders.
         val collectJob = launch {
@@ -195,7 +198,7 @@ class HomeViewModelFolderTest {
         }
         val folder = withTimeout(5_000) { viewModel.resolvedFolders.first { it.isNotEmpty() }.single() }
         assertEquals(listOf(grokId, octopusId), viewModel.folderShortcuts.value.map { it.shortcutId })
-        assertEquals(emptyList<String>(), viewModel.allShortcutRows.value.map { it.shortcutKey })
+        assertEquals(listOf(grokId, octopusId), viewModel.allShortcutRows.value.map { it.shortcutId })
         collectJob.cancel()
 
         assertEquals(listOf("com.whatsapp|0", "com.spotify|0"), folder.apps.map { it.appKey })
@@ -209,7 +212,10 @@ class HomeViewModelFolderTest {
             viewModel.homeEntries.first { entries -> entries.any { it is HomeEntry.Folder } }
         }
         assertEquals(emptyList<HomeEntry.Shortcut>(), homeEntries.filterIsInstance<HomeEntry.Shortcut>())
-        assertEquals(emptyList<HomeEntry.Shortcut>(), viewModel.allResolvedShortcuts.value)
+        assertEquals(
+            listOf(grokId, octopusId),
+            viewModel.allResolvedShortcuts.value.map { it.shortcut.shortcutId },
+        )
     }
 
     @Test
@@ -290,6 +296,15 @@ class HomeViewModelFolderTest {
         viewModel.createFolder("Social", listOf(wa), "Folder")
         viewModel.toggleAppInFolder(wa, 7L)
         viewModel.removeAppFromFolder(7L, wa)
+        val membership = FolderShortcut(7L, 0, "app.vanadium.browser", "web-grok", "0")
+        viewModel.updateFolder(
+            folderId = 7L,
+            name = "Social",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = listOf(membership),
+        )
         viewModel.deleteFolder(7L)
         viewModel.ungroupFolder(7L)
 
@@ -297,6 +312,18 @@ class HomeViewModelFolderTest {
         coVerify(exactly = 1) { folderRepository.createFolder("Social", listOf(wa), "Folder") }
         coVerify(exactly = 1) { folderRepository.toggleAppInFolder(wa, 7L) }
         coVerify(exactly = 1) { folderRepository.removeAppFromFolder(7L, "com.whatsapp", 0L) }
+        coVerify(exactly = 1) {
+            folderRepository.updateFolder(
+                7L,
+                "Social",
+                emptyList(),
+                "Folder",
+                any(),
+                FolderPlacement.DRAWER,
+                null,
+                listOf(membership),
+            )
+        }
         coVerify(exactly = 1) { folderRepository.deleteFolder(7L) }
         coVerify(exactly = 1) { folderRepository.ungroupFolder(7L) }
     }

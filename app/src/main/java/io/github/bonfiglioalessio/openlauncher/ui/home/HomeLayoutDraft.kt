@@ -309,11 +309,59 @@ data class HomeEditDraft(
         } else {
             folderShortcuts
         }
-        return copy(
+        val candidate = copy(
             entries = updatedEntries,
             folderApps = folderApps + (folderId to cleanApps),
             folderShortcuts = updatedFolderShortcuts,
         )
+        // Removing a shortcut from a Home folder (or moving the folder off Home) returns it to
+        // top-level Home instead of dropping it; drawer-only folder membership never affects Home.
+        val returnedKeys = homeFolderShortcutKeys() - candidate.homeFolderShortcutKeys()
+        if (returnedKeys.isEmpty()) return candidate
+        val existingTopKeys = updatedEntries.mapNotNullTo(HashSet()) { entry ->
+            (entry as? HomeEditEntry.Shortcut)?.shortcut?.shortcutKey
+        }
+        val oldMemberships = folderShortcuts?.values.orEmpty().flatten()
+        val restoredEntries = ArrayList<HomeEditEntry.Shortcut>(returnedKeys.size)
+        var rows = shortcutRows
+        for (key in returnedKeys) {
+            if (!existingTopKeys.add(key)) continue
+            val membership = oldMemberships.firstOrNull { it.shortcutKey == key }
+            val stored = shortcutRows.firstOrNull { it.shortcutKey == key } ?: membership?.let {
+                HomeShortcut(
+                    position = it.position,
+                    packageName = it.packageName,
+                    shortcutId = it.shortcutId,
+                    label = "",
+                    userHandleString = it.userSerial,
+                    placement = ShortcutPlacement.FOLDER_ONLY.id,
+                )
+            } ?: continue
+            val row = stored.copy(
+                userHandleString = stored.userSerial,
+                placement = ShortcutPlacement.of(onHome = true, inDrawer = stored.isInDrawer).id,
+            )
+            restoredEntries.add(HomeEditEntry.Shortcut(row))
+            if (rows.none { it.shortcutKey == key }) rows = rows + row
+        }
+        if (restoredEntries.isEmpty()) return candidate
+        return candidate.copy(
+            entries = updatedEntries + restoredEntries,
+            shortcutRows = rows,
+        )
+    }
+
+    private fun HomeEditDraft.homeFolderShortcutKeys(): Set<String> {
+        val memberships = folderShortcuts ?: return emptySet()
+        val homeFolderIds = entries
+            .filterIsInstance<HomeEditEntry.Folder>()
+            .filter { it.resolvedPlacement.isOnHome }
+            .mapTo(HashSet()) { it.id }
+        if (homeFolderIds.isEmpty()) return emptySet()
+        return memberships.asSequence()
+            .filter { (folderId, _) -> folderId in homeFolderIds }
+            .flatMap { it.value }
+            .mapTo(HashSet()) { it.shortcutKey }
     }
 
     fun ungroupDraftFolder(folderId: Long): HomeEditDraft {
