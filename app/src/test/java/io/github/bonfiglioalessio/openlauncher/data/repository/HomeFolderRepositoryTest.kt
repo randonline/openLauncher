@@ -696,6 +696,104 @@ class HomeFolderRepositoryTest {
     }
 
     @Test
+    fun `drawer-only shortcut in a Home folder stays drawer-only after removal`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok").copy(placement = ShortcutPlacement.DRAWER.id)
+        repo.addHomeShortcut(grok)
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        val shortcutDao = db.homeShortcutDao()
+
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.HOME,
+            shortcuts = listOf(FolderShortcut(folderId, 0, browser.packageName, "web-grok", "0")),
+        )
+
+        val inFolder = shortcutDao.getAllOnce().single()
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, inFolder.resolvedPlacement)
+        assertTrue(inFolder.isInDrawer)
+        assertTrue(
+            topLevelHomeShortcuts(
+                shortcutDao.getAllOnce(),
+                folderDao.getAllFoldersOnce(),
+                folderDao.getAllFolderShortcutsOnce(),
+            ).isEmpty(),
+        )
+        val renderedInFolder = buildHomeEntries(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            allApps = listOf(browser),
+            shortcuts = shortcutDao.getAllOnce(),
+            liveShortcuts = mapOf(grok.shortcutKey to LiveShortcut(label = "Grok")),
+            folderShortcuts = folderDao.getAllFolderShortcutsOnce(),
+        )
+        assertEquals(
+            listOf("web-grok"),
+            renderedInFolder.filterIsInstance<HomeEntry.Folder>().single().shortcuts.map { it.shortcut.shortcutId },
+        )
+
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.HOME,
+            shortcuts = emptyList(),
+        )
+
+        val afterRemoval = shortcutDao.getAllOnce().single()
+        assertEquals(ShortcutPlacement.DRAWER, afterRemoval.resolvedPlacement)
+        assertTrue(topLevelHomeShortcuts(
+            shortcutDao.getAllOnce(),
+            folderDao.getAllFoldersOnce(),
+            folderDao.getAllFolderShortcutsOnce(),
+        ).isEmpty())
+        val renderedAfterRemoval = buildHomeEntries(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            allApps = listOf(browser),
+            shortcuts = shortcutDao.getAllOnce(),
+            liveShortcuts = mapOf(grok.shortcutKey to LiveShortcut(label = "Grok")),
+            folderShortcuts = folderDao.getAllFolderShortcutsOnce(),
+        )
+        assertTrue(renderedAfterRemoval.filterIsInstance<HomeEntry.Shortcut>().isEmpty())
+    }
+
+    @Test
+    fun `drawer-only shortcut added to multiple Home folders stays drawer-only after leaving them`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok").copy(placement = ShortcutPlacement.DRAWER.id)
+        repo.addHomeShortcut(grok)
+        val folderA = repo.createFolder("A", emptyList(), "Folder")
+        val folderB = repo.createFolder("B", emptyList(), "Folder")
+        val membership = FolderShortcut(folderA, 0, browser.packageName, "web-grok", "0")
+
+        repo.updateFolder(folderA, "A", emptyList(), "Folder", shortcuts = listOf(membership))
+        repo.updateFolder(
+            folderB,
+            "B",
+            emptyList(),
+            "Folder",
+            shortcuts = listOf(FolderShortcut(folderB, 0, browser.packageName, "web-grok", "0")),
+        )
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
+
+        repo.updateFolder(folderA, "A", emptyList(), "Folder", shortcuts = emptyList())
+        // Still inside folder B: stays folder-only and remembers Drawer.
+        val stillInFolder = db.homeShortcutDao().getAllOnce().single()
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, stillInFolder.resolvedPlacement)
+        assertTrue(stillInFolder.isInDrawer)
+
+        repo.updateFolder(folderB, "B", emptyList(), "Folder", shortcuts = emptyList())
+        assertEquals(ShortcutPlacement.DRAWER, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
+    }
+
+    @Test
     fun `updateFolder saves folder metadata and selected shortcut atomically while moving Home to Drawer`() = runTest {
         val browser = app("Vanadium", "app.vanadium.browser")
         val grok = webShortcut("web-grok", "Grok")

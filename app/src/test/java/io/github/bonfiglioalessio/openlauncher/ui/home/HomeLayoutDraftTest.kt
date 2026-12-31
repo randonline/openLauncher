@@ -8,6 +8,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -373,6 +374,41 @@ class HomeLayoutDraftTest {
                 "shortcut:app.vanadium.browser|0|web-octopus",
             ),
             afterRemove.entries.map { it.stableKey }.toSet(),
+        )
+    }
+
+    @Test
+    fun `drawer-only shortcut stays out of top-level Home when removed from a Home folder`() {
+        val folder = HomeFolder(id = 9L, name = "AI", position = 0)
+        val grok = HomeShortcut(
+            position = 1,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-grok",
+            label = "Grok",
+            placement = ShortcutPlacement.DRAWER.id,
+        )
+        val selected = FolderShortcut(9L, 0, "app.vanadium.browser", "web-grok", "0")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok),
+            folderShortcutsByFolderId = mapOf(9L to listOf(selected)),
+        )
+        assertEquals(emptyList<String>(), initial.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.shortcut.shortcutId })
+
+        val afterRemove = initial.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = emptyList(),
+        )
+        assertTrue(afterRemove.shortcutsForFolder(9L).isEmpty())
+        assertEquals(
+            emptyList<String>(),
+            afterRemove.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.shortcut.shortcutId },
         )
     }
 

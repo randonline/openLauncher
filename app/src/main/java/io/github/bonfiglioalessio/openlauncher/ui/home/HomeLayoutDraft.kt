@@ -300,8 +300,13 @@ data class HomeEditDraft(
                     entry
                 }
                 is HomeEditEntry.App -> if (entry.topLevelAppKey in addedAppKeys) null else entry
-                is HomeEditEntry.Shortcut ->
-                    if (entry.shortcut.shortcutKey in addedShortcutKeys) null else entry
+                is HomeEditEntry.Shortcut -> when {
+                    entry.shortcut.shortcutKey !in addedShortcutKeys -> entry
+                    effectivePlacement.isOnHome -> null
+                    // A folder saved as Drawer-only does not consume a top-level Home shortcut;
+                    // restore its pre-folder placement instead of hiding it.
+                    else -> entry
+                }
             }
         }
         val updatedFolderShortcuts = if (cleanShortcuts != null) {
@@ -314,8 +319,8 @@ data class HomeEditDraft(
             folderApps = folderApps + (folderId to cleanApps),
             folderShortcuts = updatedFolderShortcuts,
         )
-        // Removing a shortcut from a Home folder (or moving the folder off Home) returns it to
-        // top-level Home instead of dropping it; drawer-only folder membership never affects Home.
+        // Removing a shortcut from a Home folder (or moving the folder off Home) restores the
+        // placement it had before entering the folder; a Drawer-only shortcut stays off Home.
         val returnedKeys = homeFolderShortcutKeys() - candidate.homeFolderShortcutKeys()
         if (returnedKeys.isEmpty()) return candidate
         val existingTopKeys = updatedEntries.mapNotNullTo(HashSet()) { entry ->
@@ -325,7 +330,6 @@ data class HomeEditDraft(
         val restoredEntries = ArrayList<HomeEditEntry.Shortcut>(returnedKeys.size)
         var rows = shortcutRows
         for (key in returnedKeys) {
-            if (!existingTopKeys.add(key)) continue
             val membership = oldMemberships.firstOrNull { it.shortcutKey == key }
             val stored = shortcutRows.firstOrNull { it.shortcutKey == key } ?: membership?.let {
                 HomeShortcut(
@@ -337,11 +341,18 @@ data class HomeEditDraft(
                     placement = ShortcutPlacement.FOLDER_ONLY.id,
                 )
             } ?: continue
-            val row = stored.copy(
-                userHandleString = stored.userSerial,
-                placement = ShortcutPlacement.of(onHome = true, inDrawer = stored.isInDrawer).id,
-            )
-            restoredEntries.add(HomeEditEntry.Shortcut(row))
+            val row = stored.copy(userHandleString = stored.userSerial)
+            if (!existingTopKeys.add(key)) continue
+            val restoredPlacement = if (stored.resolvedPlacement == ShortcutPlacement.FOLDER_ONLY) {
+                ShortcutPlacement.HOME
+            } else {
+                stored.resolvedPlacement
+            }
+            if (restoredPlacement.isOnHome) {
+                restoredEntries.add(HomeEditEntry.Shortcut(
+                    row.copy(placement = restoredPlacement.id),
+                ))
+            }
             if (rows.none { it.shortcutKey == key }) rows = rows + row
         }
         if (restoredEntries.isEmpty()) return candidate
