@@ -506,6 +506,8 @@
     <string name="folder_name_hint">Nome da pasta</string>
     <string name="folder_select_apps">Selecionar apps</string>
     <string name="folder_add_apps">Adicionar apps</string>
+    <string name="folder_add_items">Adicionar app ou atalho</string>
+    <string name="folder_select_items">Adicionar itens</string>
     <string name="folder_empty_hint">Ainda não há apps visíveis nesta pasta.</string>
     <string name="folder_ungroup">Desagrupar para a tela inicial</string>
     <string name="folder_delete">Excluir pasta</string>

@@ -173,17 +173,20 @@ class HomeFolderRepository @Inject constructor(
                 if (affected.isEmpty()) continue
                 val normalized = ArrayList<FolderShortcut>(stored.size)
                 val seen = HashSet<String>()
-                for (item in stored) {
+                val usedPositions = HashSet<Int>()
+                var nextPosition = (stored.maxOfOrNull { it.position } ?: -1) + 1
+                for (item in stored.sortedBy { it.position }) {
+                    if (!seen.add(item.shortcutKey)) continue
+                    val position = if (usedPositions.add(item.position)) item.position else nextPosition++
                     if (item.shortcutKey !in foldedKeys) {
-                        if (seen.add(item.shortcutKey)) normalized.add(item)
+                        normalized.add(item.copy(position = position))
                         continue
                     }
-                    if (!seen.add(item.shortcutKey)) continue
                     val canonical = result[item.shortcutKey]
                     normalized.add(
                         FolderShortcut(
                             folderId = folderId,
-                            position = normalized.size,
+                            position = position,
                             packageName = canonical?.packageName ?: item.packageName,
                             shortcutId = canonical?.shortcutId ?: item.shortcutId,
                             userHandleString = canonical?.userSerial ?: item.userSerial,
@@ -249,7 +252,11 @@ class HomeFolderRepository @Inject constructor(
     ): Set<String> {
         val seen = HashSet<String>(shortcuts.size)
         val normalized = ArrayList<FolderShortcut>(shortcuts.size)
-        for (item in shortcuts) {
+        val initialPositions = shortcuts.associate { it.shortcutKey to it.position }
+        val ordered = shortcuts
+            .distinctBy { it.shortcutKey }
+            .sortedBy { it.position }
+        for (item in ordered) {
             val stored = storedByKey[item.shortcutKey]
             val packageName = stored?.packageName ?: item.packageName
             val shortcutId = stored?.shortcutId ?: item.shortcutId
@@ -261,7 +268,7 @@ class HomeFolderRepository @Inject constructor(
             normalized.add(
                 FolderShortcut(
                     folderId = folderId,
-                    position = normalized.size,
+                    position = initialPositions[item.shortcutKey] ?: item.position,
                     packageName = packageName,
                     shortcutId = shortcutId,
                     userHandleString = serial,
@@ -378,12 +385,16 @@ class HomeFolderRepository @Inject constructor(
             val key = shortcut.shortcutKey
             val storedByKey = canonicalizeShortcutRowsInTx()
             val beforeHomeFolderKeys = shortcutKeysInHomeFoldersInTx()
+            val folderApps = folderDao.getAppsForFolder(folderId)
             val added = if (existing.any { it.shortcutKey == key }) {
                 folderDao.deleteShortcutFromFolder(folderId, shortcut.packageName, shortcut.shortcutId, serial)
                 compactFolderShortcutsInTx(folderId)
                 false
             } else {
-                val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+                val nextPos = maxOf(
+                    existing.maxOfOrNull { it.position } ?: -1,
+                    folderApps.maxOfOrNull { it.position } ?: -1,
+                ) + 1
                 val target = storedByKey[key] ?: shortcut
                 folderDao.upsertFolderShortcuts(
                     listOf(
@@ -513,7 +524,11 @@ class HomeFolderRepository @Inject constructor(
             val folder = folderDao.getFolderById(folderId) ?: return@withTransaction
             val existing = folderDao.getAppsForFolder(folderId)
             if (existing.none { it.appKey == app.appKey }) {
-                val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+                val existingShortcuts = folderDao.getShortcutsForFolder(folderId)
+                val nextPos = maxOf(
+                    existing.maxOfOrNull { it.position } ?: -1,
+                    existingShortcuts.maxOfOrNull { it.position } ?: -1,
+                ) + 1
                 folderDao.upsertFolderApps(
                     listOf(
                         FolderApp(
@@ -539,12 +554,16 @@ class HomeFolderRepository @Inject constructor(
         return database.withTransaction {
             val folder = folderDao.getFolderById(folderId) ?: return@withTransaction false
             val existing = folderDao.getAppsForFolder(folderId)
+            val existingShortcuts = folderDao.getShortcutsForFolder(folderId)
             if (existing.any { it.appKey == app.appKey }) {
                 folderDao.deleteAppFromFolder(folderId, app.packageName, userStr)
                 compactFolderAppsInTx(folderId)
                 false
             } else {
-                val nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+                val nextPos = maxOf(
+                    existing.maxOfOrNull { it.position } ?: -1,
+                    existingShortcuts.maxOfOrNull { it.position } ?: -1,
+                ) + 1
                 folderDao.upsertFolderApps(
                     listOf(
                         FolderApp(
@@ -600,20 +619,11 @@ class HomeFolderRepository @Inject constructor(
             if (placement != null) folderDao.updateFolderPlacement(folderId, placement.id)
             folderDao.updateFolderCustomIcon(folderId, customIcon)
 
-            val seenKeys = HashSet<String>(apps.size)
-            val normalized = ArrayList<FolderApp>(apps.size)
-            for (item in apps) {
-                val userStr = item.userHandleString.ifBlank { "0" }
-                val key = "${item.packageName}|$userStr"
-                if (key in privateKeys || !seenKeys.add(key)) continue
-                normalized.add(
-                    item.copy(
-                        folderId = folderId,
-                        position = normalized.size,
-                        userHandleString = userStr,
-                    )
-                )
-            }
+            val normalized = sanitizeFolderApps(
+                folderId = folderId,
+                apps = apps,
+                privateKeys = privateKeys,
+            )
 
             folderDao.deleteAllAppsInFolder(folderId)
             if (normalized.isNotEmpty()) {
@@ -633,7 +643,20 @@ class HomeFolderRepository @Inject constructor(
                     privateKeys = privateKeys,
                 )
             } else {
-                emptySet()
+                // Keep existing memberships untouched but preserve their mixed positions.
+                val existingShortcuts = folderDao.getShortcutsForFolder(folderId)
+                val normalizedShortcuts = sanitizeExistingFolderShortcuts(
+                    folderId = folderId,
+                    shortcuts = existingShortcuts,
+                    privateKeys = privateKeys,
+                )
+                if (normalizedShortcuts != existingShortcuts) {
+                    folderDao.deleteAllShortcutsInFolder(folderId)
+                    if (normalizedShortcuts.isNotEmpty()) {
+                        folderDao.upsertFolderShortcuts(normalizedShortcuts)
+                    }
+                }
+                existingShortcuts.mapTo(HashSet()) { it.shortcutKey }
             }
             val afterHomeFolderKeys = shortcutKeysInHomeFoldersInTx()
             reconcileHomeFolderShortcutPlacementsInTx(
@@ -899,47 +922,26 @@ class HomeFolderRepository @Inject constructor(
                             entry.id
                         }
                         val rawApps = draft.folderApps[entry.id].orEmpty()
-                        val seenInFolder = HashSet<String>(rawApps.size)
-                        val normalizedApps = ArrayList<FolderApp>(rawApps.size)
-                        for (appItem in rawApps) {
-                            val userStr = appItem.userHandleString.ifBlank { "0" }
-                            val key = "${appItem.packageName}|$userStr"
-                            if (key in privateKeys || !seenInFolder.add(key)) continue
-                            normalizedApps.add(
-                                appItem.copy(
-                                    folderId = persistedId,
-                                    position = normalizedApps.size,
-                                    userHandleString = userStr,
-                                )
-                            )
-                        }
+                        val rawFolderShortcuts = draft.folderShortcuts?.get(entry.id)
+                        // Apps and shortcuts share one positional order; sanitize both streams
+                        // while preserving their stored cross-type positions.
+                        val normalizedApps = sanitizeFolderApps(
+                            folderId = persistedId,
+                            apps = rawApps,
+                            privateKeys = privateKeys,
+                        )
                         folderDao.deleteAllAppsInFolder(persistedId)
                         if (normalizedApps.isNotEmpty()) {
                             folderDao.upsertFolderApps(normalizedApps)
                         }
-                        val rawFolderShortcuts = draft.folderShortcuts?.get(entry.id)
                         if (rawFolderShortcuts != null) {
-                            val seenShortcutMembers = HashSet<String>(rawFolderShortcuts.size)
-                            val normalizedShortcuts = ArrayList<FolderShortcut>(rawFolderShortcuts.size)
-                            for (item in rawFolderShortcuts) {
-                                val stored = existingByKey[item.shortcutKey] ?: draft.storedShortcut(item.shortcutKey)
-                                val packageName = stored?.packageName ?: item.packageName
-                                val shortcutId = stored?.shortcutId ?: item.shortcutId
-                                val serial = stored?.userSerial ?: item.userSerial
-                                if (shortcutId.isBlank()) continue
-                                if ("$packageName|$serial" in privateKeys) continue
-                                val key = homeShortcutKey(packageName, serial, shortcutId)
-                                if (!seenShortcutMembers.add(key)) continue
-                                normalizedShortcuts.add(
-                                    FolderShortcut(
-                                        folderId = persistedId,
-                                        position = normalizedShortcuts.size,
-                                        packageName = packageName,
-                                        shortcutId = shortcutId,
-                                        userHandleString = serial,
-                                    )
-                                )
-                            }
+                            val normalizedShortcuts = sanitizeFolderShortcuts(
+                                folderId = persistedId,
+                                shortcuts = rawFolderShortcuts,
+                                existingByKey = existingByKey,
+                                draft = draft,
+                                privateKeys = privateKeys,
+                            )
                             folderDao.deleteAllShortcutsInFolder(persistedId)
                             if (normalizedShortcuts.isNotEmpty()) {
                                 folderDao.upsertFolderShortcuts(normalizedShortcuts)
@@ -1138,4 +1140,75 @@ class HomeFolderRepository @Inject constructor(
             }
         }
     }
+}
+
+private fun sanitizeFolderApps(
+    folderId: Long,
+    apps: List<FolderApp>,
+    privateKeys: Set<String>,
+): List<FolderApp> {
+    val seen = HashSet<String>(apps.size)
+    val normalized = ArrayList<FolderApp>(apps.size)
+    for (item in apps.sortedBy { it.position }) {
+        val userStr = item.userHandleString.ifBlank { "0" }
+        val key = "${item.packageName}|$userStr"
+        if (key in privateKeys || !seen.add(key)) continue
+        normalized.add(
+            item.copy(
+                folderId = folderId,
+                position = item.position,
+                userHandleString = userStr,
+            )
+        )
+    }
+    return normalized
+}
+
+private fun sanitizeFolderShortcuts(
+    folderId: Long,
+    shortcuts: List<FolderShortcut>,
+    existingByKey: Map<String, HomeShortcut>,
+    draft: HomeEditDraft,
+    privateKeys: Set<String>,
+): List<FolderShortcut> {
+    val seen = HashSet<String>(shortcuts.size)
+    val normalized = ArrayList<FolderShortcut>(shortcuts.size)
+    for (item in shortcuts.sortedBy { it.position }) {
+        val stored = existingByKey[item.shortcutKey] ?: draft.storedShortcut(item.shortcutKey)
+        val packageName = stored?.packageName ?: item.packageName
+        val shortcutId = stored?.shortcutId ?: item.shortcutId
+        val serial = stored?.userSerial ?: item.userSerial
+        if (shortcutId.isBlank()) continue
+        if ("$packageName|$serial" in privateKeys) continue
+        val key = homeShortcutKey(packageName, serial, shortcutId)
+        if (!seen.add(key)) continue
+        normalized.add(
+            FolderShortcut(
+                folderId = folderId,
+                position = item.position,
+                packageName = packageName,
+                shortcutId = shortcutId,
+                userHandleString = serial,
+            )
+        )
+    }
+    return normalized
+}
+
+private fun sanitizeExistingFolderShortcuts(
+    folderId: Long,
+    shortcuts: List<FolderShortcut>,
+    privateKeys: Set<String>,
+): List<FolderShortcut> {
+    val seen = HashSet<String>(shortcuts.size)
+    val normalized = ArrayList<FolderShortcut>(shortcuts.size)
+    val initialPositions = shortcuts.associate { it.shortcutKey to it.position }
+    var nextPosition = (shortcuts.maxOfOrNull { it.position } ?: -1) + 1
+    for (item in shortcuts.sortedWith(compareBy<FolderShortcut> { it.position }.thenBy { it.shortcutKey })) {
+        if (item.shortcutId.isBlank() || item.appKey in privateKeys) continue
+        if (!seen.add(item.shortcutKey)) continue
+        val position = initialPositions[item.shortcutKey] ?: nextPosition++
+        normalized.add(item.copy(folderId = folderId, position = position, userHandleString = item.userSerial))
+    }
+    return normalized
 }

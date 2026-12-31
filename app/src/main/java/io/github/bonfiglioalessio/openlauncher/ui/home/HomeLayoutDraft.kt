@@ -175,21 +175,21 @@ data class HomeEditDraft(
                 } else {
                     existingApps + FolderApp(
                         folderId = targetFolder.id,
-                        position = existingApps.size,
+                        position = folderMixedNextPosition(
+                            existingApps,
+                            folderShortcuts?.get(targetFolder.id).orEmpty(),
+                        ),
                         packageName = fav.packageName,
                         activityClassName = fav.activityClassName,
                         displayName = fav.displayName,
                         userHandleString = fav.userHandleString.ifBlank { "0" },
                     )
                 }
-                val normalizedList = updatedList.mapIndexed { idx, item ->
-                    item.copy(folderId = targetFolder.id, position = idx)
-                }
                 val mutableEntries = entries.toMutableList()
                 mutableEntries.removeAt(fromIndex)
                 copy(
                     entries = mutableEntries,
-                    folderApps = folderApps + (targetFolder.id to normalizedList),
+                    folderApps = folderApps + (targetFolder.id to updatedList),
                 )
             }
             is HomeEditEntry.Shortcut -> {
@@ -198,22 +198,20 @@ data class HomeEditDraft(
                 val updatedList = if (existing.any { it.shortcutKey == shortcut.shortcutKey }) {
                     existing
                 } else {
+                    val targetApps = folderApps[targetFolder.id].orEmpty()
                     existing + FolderShortcut(
                         folderId = targetFolder.id,
-                        position = existing.size,
+                        position = folderMixedNextPosition(targetApps, existing),
                         packageName = shortcut.packageName,
                         shortcutId = shortcut.shortcutId,
                         userHandleString = shortcut.userSerial,
                     )
                 }
-                val normalizedList = updatedList.mapIndexed { idx, item ->
-                    item.copy(folderId = targetFolder.id, position = idx)
-                }
                 val mutableEntries = entries.toMutableList()
                 mutableEntries.removeAt(fromIndex)
                 copy(
                     entries = mutableEntries,
-                    folderShortcuts = folderShortcuts.orEmpty() + (targetFolder.id to normalizedList),
+                    folderShortcuts = folderShortcuts.orEmpty() + (targetFolder.id to updatedList),
                     shortcutRows = withKnownShortcut(shortcut),
                 )
             }
@@ -282,9 +280,13 @@ data class HomeEditDraft(
                 .mapIndexed { idx, item -> item.copy(folderId = folderId, position = idx) }
             else -> null
         }
-        val addedAppKeys = cleanApps.mapTo(HashSet()) { it.appKey }
+        val oldApps = folderApps[folderId].orEmpty()
+        val oldShortcuts = shortcutsForFolder(folderId)
+        val alignedApps = alignAppPositions(cleanApps, oldApps, oldShortcuts, cleanShortcuts.orEmpty())
+        val alignedShortcuts = alignShortcutPositions(cleanShortcuts.orEmpty(), oldShortcuts, oldApps, cleanApps, alignedApps)
+        val addedAppKeys = alignedApps.mapTo(HashSet()) { it.appKey }
         val addedShortcutKeys = if (effectivePlacement.isOnHome) {
-            cleanShortcuts.orEmpty().mapTo(HashSet()) { it.shortcutKey }
+            alignedShortcuts.mapTo(HashSet()) { it.shortcutKey }
         } else {
             emptySet()
         }
@@ -310,13 +312,13 @@ data class HomeEditDraft(
             }
         }
         val updatedFolderShortcuts = if (cleanShortcuts != null) {
-            folderShortcuts.orEmpty() + (folderId to cleanShortcuts)
+            folderShortcuts.orEmpty() + (folderId to alignedShortcuts)
         } else {
             folderShortcuts
         }
         val candidate = copy(
             entries = updatedEntries,
-            folderApps = folderApps + (folderId to cleanApps),
+            folderApps = folderApps + (folderId to alignedApps),
             folderShortcuts = updatedFolderShortcuts,
         )
         // Removing a shortcut from a Home folder (or moving the folder off Home) restores the
@@ -483,8 +485,9 @@ data class HomeEditDraft(
                     result[folderId] = grouped[folderId].orEmpty()
                         .sortedBy { it.position }
                         .distinctBy { it.shortcutKey }
-                        .mapIndexed { idx, item ->
-                            item.copy(folderId = folderId, position = idx, userHandleString = item.userSerial)
+                        .map { item ->
+                            // Keep the stored position: it shares one ordering space with folder apps.
+                            item.copy(folderId = folderId, userHandleString = item.userSerial)
                         }
                 }
                 result
@@ -619,4 +622,58 @@ private fun sanitizeFolderShortcuts(
         )
     }
     return result
+}
+
+/**
+ * Keeps existing mixed positions for items that stay in the folder, and appends newly added
+ * rows after the current maximum position of either type.
+ */
+internal fun folderMixedNextPosition(
+    apps: List<FolderApp>,
+    shortcuts: List<FolderShortcut>,
+): Int = maxOf(
+    apps.maxOfOrNull { it.position } ?: -1,
+    shortcuts.maxOfOrNull { it.position } ?: -1,
+) + 1
+
+internal fun alignAppPositions(
+    apps: List<FolderApp>,
+    oldApps: List<FolderApp>,
+    oldShortcuts: List<FolderShortcut>,
+    shortcuts: List<FolderShortcut>,
+): List<FolderApp> {
+    val oldPositions = oldApps.associate { it.appKey to it.position }
+    val nextStart = maxOf(
+        oldApps.maxOfOrNull { it.position } ?: -1,
+        oldShortcuts.maxOfOrNull { it.position } ?: -1,
+        shortcuts.maxOfOrNull { it.position } ?: -1,
+        apps.maxOfOrNull { it.position } ?: -1,
+    ) + 1
+    var next = nextStart
+    return apps.map { app ->
+        val pos = oldPositions[app.appKey] ?: next++
+        app.copy(position = pos)
+    }
+}
+
+internal fun alignShortcutPositions(
+    shortcuts: List<FolderShortcut>,
+    oldShortcuts: List<FolderShortcut>,
+    oldApps: List<FolderApp>,
+    apps: List<FolderApp>,
+    alignedApps: List<FolderApp>,
+): List<FolderShortcut> {
+    val oldPositions = oldShortcuts.associate { it.shortcutKey to it.position }
+    val nextStart = maxOf(
+        oldApps.maxOfOrNull { it.position } ?: -1,
+        oldShortcuts.maxOfOrNull { it.position } ?: -1,
+        alignedApps.maxOfOrNull { it.position } ?: -1,
+        shortcuts.maxOfOrNull { it.position } ?: -1,
+        apps.maxOfOrNull { it.position } ?: -1,
+    ) + 1
+    var next = nextStart
+    return shortcuts.map { shortcut ->
+        val pos = oldPositions[shortcut.shortcutKey] ?: next++
+        shortcut.copy(position = pos)
+    }
 }

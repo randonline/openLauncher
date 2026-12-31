@@ -512,6 +512,8 @@
     <string name="folder_name_hint">Nome cartella</string>
     <string name="folder_select_apps">Seleziona app</string>
     <string name="folder_add_apps">Aggiungi app</string>
+    <string name="folder_add_items">Aggiungi app o scorciatoia</string>
+    <string name="folder_select_items">Aggiungi elementi</string>
     <string name="folder_empty_hint">Nessuna app visibile in questa cartella.</string>
     <string name="folder_ungroup">Separa in Home</string>
     <string name="folder_delete">Elimina cartella</string>

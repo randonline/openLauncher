@@ -794,6 +794,78 @@ class HomeFolderRepositoryTest {
     }
 
     @Test
+    fun `mixed app and shortcut order survives updateFolder and reload with shared positions`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val hermes = app("Hermes Agent", "com.hermes")
+        val grokBot = app("Grok Bot", "com.grok.bot")
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        repo.addHomeShortcut(webShortcut("web-grok", "Grok"))
+        repo.addHomeShortcut(webShortcut("web-octopus", "Octopus"))
+
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = listOf(
+                FolderApp(folderId, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+                FolderApp(folderId, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+            ),
+            fallbackName = "Folder",
+            shortcuts = listOf(
+                FolderShortcut(folderId, 1, browser.packageName, "web-grok", "0"),
+                FolderShortcut(folderId, 3, browser.packageName, "web-octopus", "0"),
+            ),
+        )
+
+        val folder = folderDao.getFolderById(folderId)!!
+        val entries = buildFolderEntries(
+            folders = listOf(folder),
+            folderApps = folderDao.getAppsForFolder(folderId),
+            allApps = listOf(browser, hermes, grokBot),
+            folderShortcuts = folderDao.getShortcutsForFolder(folderId),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            liveShortcuts = mapOf(
+                "app.vanadium.browser|0|web-grok" to LiveShortcut(label = "Grok"),
+                "app.vanadium.browser|0|web-octopus" to LiveShortcut(label = "Octopus"),
+            ),
+        ).single()
+
+        assertEquals(
+            listOf("Hermes Agent", "Grok", "Grok Bot", "Octopus"),
+            entries.mixedItems.map { item ->
+                when (item) {
+                    is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.App -> item.app.appLabel
+                    is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.Shortcut -> item.shortcut.label
+                }
+            },
+        )
+        assertEquals(listOf(0, 2), folderDao.getAppsForFolder(folderId).map { it.position })
+        assertEquals(listOf(1, 3), folderDao.getShortcutsForFolder(folderId).map { it.position })
+
+        // Moving the folder Home -> Drawer preserves the mixed order and positions.
+        repo.updateFolder(folderId, "AI", folderDao.getAppsForFolder(folderId), "Folder", placement = FolderPlacement.DRAWER)
+        val afterMove = buildFolderEntries(
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAppsForFolder(folderId),
+            allApps = listOf(browser, hermes, grokBot),
+            folderShortcuts = folderDao.getShortcutsForFolder(folderId),
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            liveShortcuts = mapOf(
+                "app.vanadium.browser|0|web-grok" to LiveShortcut(label = "Grok"),
+                "app.vanadium.browser|0|web-octopus" to LiveShortcut(label = "Octopus"),
+            ),
+        ).single()
+        assertEquals(
+            listOf("Hermes Agent", "Grok", "Grok Bot", "Octopus"),
+            afterMove.mixedItems.map { item ->
+                when (item) {
+                    is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.App -> item.app.appLabel
+                    is io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem.Shortcut -> item.shortcut.label
+                }
+            },
+        )
+    }
+
+    @Test
     fun `updateFolder saves folder metadata and selected shortcut atomically while moving Home to Drawer`() = runTest {
         val browser = app("Vanadium", "app.vanadium.browser")
         val grok = webShortcut("web-grok", "Grok")

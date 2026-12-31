@@ -506,6 +506,8 @@
     <string name="folder_name_hint">Folder name</string>
     <string name="folder_select_apps">Select apps</string>
     <string name="folder_add_apps">Add apps</string>
+    <string name="folder_add_items">Add app or shortcut</string>
+    <string name="folder_select_items">Add items</string>
     <string name="folder_empty_hint">No visible apps in this folder yet.</string>
     <string name="folder_ungroup">Ungroup to Home</string>
     <string name="folder_delete">Delete folder</string>

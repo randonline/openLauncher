@@ -231,6 +231,58 @@ class HomeLayoutDraftTest {
     }
 
     @Test
+    fun `mixed app and shortcut positions are retained and new rows append after both streams`() {
+        val folder = HomeFolder(id = 9L, name = "AI", position = 0)
+        val hermes = app("Hermes Agent", "com.hermes")
+        val grokBot = app("Grok Bot", "com.grok.bot")
+        val grok = HomeShortcut(position = 1, packageName = "app.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val octopus = HomeShortcut(position = 3, packageName = "app.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = mapOf(
+                9L to listOf(
+                    FolderApp(9L, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+                    FolderApp(9L, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+                ),
+            ),
+            shortcuts = listOf(grok, octopus),
+            folderShortcutsByFolderId = mapOf(
+                9L to listOf(
+                    FolderShortcut(9L, 1, grok.packageName, grok.shortcutId, "0"),
+                    FolderShortcut(9L, 3, octopus.packageName, octopus.shortcutId, "0"),
+                ),
+            ),
+        )
+
+        val saved = initial.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = listOf(
+                FolderApp(9L, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+                FolderApp(9L, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+            ),
+            fallbackName = "Folder",
+            shortcuts = listOf(
+                FolderShortcut(9L, 1, grok.packageName, grok.shortcutId, "0"),
+                FolderShortcut(9L, 3, octopus.packageName, octopus.shortcutId, "0"),
+            ),
+        )
+        assertEquals(listOf(0, 2), saved.folderApps[9L]?.map { it.position })
+        assertEquals(listOf(1, 3), saved.shortcutsForFolder(9L).map { it.position })
+
+        val withNewApp = saved.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = saved.folderApps[9L].orEmpty() + FolderApp(9L, 0, "com.new", null, "New App", "0"),
+            fallbackName = "Folder",
+            shortcuts = saved.shortcutsForFolder(9L),
+        )
+        assertEquals(listOf(0, 2, 4), withNewApp.folderApps[9L]?.map { it.position })
+        assertEquals(listOf(1, 3), withNewApp.shortcutsForFolder(9L).map { it.position })
+    }
+
+    @Test
     fun `mergeAppIntoFolder moves pinned shortcuts into folderShortcuts and keeps web apps distinct`() {
         val folder = HomeFolder(id = 7L, name = "AI", position = 0)
         val grok = HomeShortcut(position = 1, packageName = "com.vanadium.browser", shortcutId = "web-grok", label = "Grok")

@@ -29,6 +29,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderOpenStyle
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
+import io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.MAX_OVERLAY_WIDGETS
 import io.github.bonfiglioalessio.openlauncher.data.model.SearchShortcut
@@ -549,7 +550,8 @@ internal fun BoxScope.HomeModalsHost(
             }
         }
         val foldersWithShortcuts = remember(resolvedFolders) {
-            resolvedFolders.filter { it.shortcuts.isNotEmpty() }.mapTo(mutableSetOf()) { it.id }
+            resolvedFolders.filter { it.mixedItems.any { item -> item is MixedFolderItem.Shortcut } }
+                .mapTo(mutableSetOf()) { it.id }
         }
         NiagaraBottomSheet(onDismiss = { modals.addToFolderApp = null }) {
             CompositionLocalProvider(LocalIconPackKey provides activeIconPackKey) {
@@ -594,7 +596,8 @@ internal fun BoxScope.HomeModalsHost(
             }
         }
         val foldersWithShortcuts = remember(resolvedFolders) {
-            resolvedFolders.filter { it.shortcuts.isNotEmpty() }.mapTo(mutableSetOf()) { it.id }
+            resolvedFolders.filter { it.mixedItems.any { item -> item is MixedFolderItem.Shortcut } }
+                .mapTo(mutableSetOf()) { it.id }
         }
         NiagaraBottomSheet(onDismiss = { modals.addToFolderShortcut = null }) {
             CompositionLocalProvider(LocalIconPackKey provides activeIconPackKey) {
