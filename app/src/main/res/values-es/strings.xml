@@ -512,6 +512,8 @@
     <string name="folder_name_hint">Nombre de la carpeta</string>
     <string name="folder_select_apps">Seleccionar apps</string>
     <string name="folder_add_apps">Añadir apps</string>
+    <string name="folder_add_items">Añadir app o acceso directo</string>
+    <string name="folder_select_items">Añadir elementos</string>
     <string name="folder_empty_hint">Aún no hay apps visibles en esta carpeta.</string>
     <string name="folder_ungroup">Separar en Inicio</string>
     <string name="folder_delete">Eliminar carpeta</string>

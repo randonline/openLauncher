@@ -53,6 +53,7 @@ import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderIconStyle
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
+import io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem
 import io.github.bonfiglioalessio.openlauncher.data.notification.NotificationBadgeStyle
 import io.github.bonfiglioalessio.openlauncher.data.notification.formatNotificationBadge
 import io.github.bonfiglioalessio.openlauncher.ui.theme.LocalOverlayText
@@ -75,6 +76,7 @@ fun FolderPreviewIcon(
     customIcon: String? = null,
     iconStyle: FolderIconStyle = FolderIconStyle.CARD,
     shortcuts: List<HomeEntry.Shortcut> = emptyList(),
+    mixedItems: List<MixedFolderItem>? = null,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val bare = iconStyle == FolderIconStyle.BARE
@@ -116,15 +118,24 @@ fun FolderPreviewIcon(
             )
             return@Box
         }
-        val previewItems: List<Any> = remember(apps, shortcuts) {
-            buildList(4) {
-                for (app in apps) {
-                    if (size >= 4) break
-                    add(app)
+        val previewItems: List<Any> = remember(apps, shortcuts, mixedItems) {
+            if (mixedItems != null) {
+                mixedItems.take(4).map { item ->
+                    when (item) {
+                        is MixedFolderItem.App -> item.app
+                        is MixedFolderItem.Shortcut -> item.shortcut
+                    }
                 }
-                for (sc in shortcuts) {
-                    if (size >= 4) break
-                    add(sc)
+            } else {
+                buildList(4) {
+                    for (app in apps) {
+                        if (size >= 4) break
+                        add(app)
+                    }
+                    for (sc in shortcuts) {
+                        if (size >= 4) break
+                        add(sc)
+                    }
                 }
             }
         }
@@ -299,6 +310,7 @@ fun FolderRow(
                     customIcon = folder.customIcon,
                     iconStyle = folderIconStyle,
                     shortcuts = folder.shortcuts,
+                    mixedItems = folder.mixedItems,
                 )
                 if (badgeLabel != null) {
                     NotificationCountBadge(

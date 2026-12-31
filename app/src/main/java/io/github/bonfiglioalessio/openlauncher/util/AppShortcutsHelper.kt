@@ -152,7 +152,12 @@ object ShortcutIconCache {
                         .setQueryFlags(
                             LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
                                 LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
-                                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                                (if (android.os.Build.VERSION.SDK_INT >= 30) {
+                                    LauncherApps.ShortcutQuery.FLAG_MATCH_CACHED
+                                } else {
+                                    0
+                                })
                         ),
                     userHandle,
                 )?.firstOrNull() ?: return@runCatching null

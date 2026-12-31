@@ -44,6 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
+import io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem
 import io.github.bonfiglioalessio.openlauncher.data.model.WIDGET_CORNER_RADIUS_AUTO
 import io.github.bonfiglioalessio.openlauncher.data.notification.AppNotificationPreview
 import io.github.bonfiglioalessio.openlauncher.data.notification.HubNotificationItem
@@ -115,10 +116,10 @@ fun FolderPopupSheet(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                val countRes = if (folder.shortcuts.isNotEmpty()) {
-                    R.plurals.folder_items_count
-                } else {
+                val countRes = if (folder.mixedItems.isEmpty()) {
                     R.plurals.folder_apps_count
+                } else {
+                    R.plurals.folder_items_count
                 }
                 Text(
                     text = "· ${pluralStringResource(countRes, folder.totalItemCount, folder.totalItemCount)}",
@@ -291,8 +292,7 @@ fun FolderPopupSheet(
                 )
             }
             if (appsTwoColumn) {
-                val appRows = remember(folder.apps) { folder.apps.chunked(2) }
-                val shortcutRows = remember(folder.shortcuts) { folder.shortcuts.chunked(2) }
+                val mixedRows = remember(folder.mixedItems) { folder.mixedItems.chunked(2) }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
@@ -300,32 +300,26 @@ fun FolderPopupSheet(
                         .heightIn(max = maxAppsHeight),
                 ) {
                     items(
-                        items = appRows,
-                        key = { it.first().appKey },
-                    ) { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) { renderApp(pair[0]) }
-                            if (pair.size > 1) {
-                                Box(modifier = Modifier.weight(1f)) { renderApp(pair[1]) }
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                    items(
-                        items = shortcutRows,
+                        items = mixedRows,
                         key = { it.first().stableKey },
                     ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
                         ) {
-                            Box(modifier = Modifier.weight(1f)) { renderShortcut(pair[0]) }
+                            Box(modifier = Modifier.weight(1f)) {
+                                when (val first = pair[0]) {
+                                    is MixedFolderItem.App -> renderApp(first.app)
+                                    is MixedFolderItem.Shortcut -> renderShortcut(first.shortcut)
+                                }
+                            }
                             if (pair.size > 1) {
-                                Box(modifier = Modifier.weight(1f)) { renderShortcut(pair[1]) }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    when (val second = pair[1]) {
+                                        is MixedFolderItem.App -> renderApp(second.app)
+                                        is MixedFolderItem.Shortcut -> renderShortcut(second.shortcut)
+                                    }
+                                }
                             } else {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
@@ -339,13 +333,14 @@ fun FolderPopupSheet(
                         .heightIn(max = maxAppsHeight),
                 ) {
                     items(
-                        items = folder.apps,
-                        key = { it.appKey },
-                    ) { app -> renderApp(app) }
-                    items(
-                        items = folder.shortcuts,
+                        items = folder.mixedItems,
                         key = { it.stableKey },
-                    ) { shortcut -> renderShortcut(shortcut) }
+                    ) { item ->
+                        when (item) {
+                            is MixedFolderItem.App -> renderApp(item.app)
+                            is MixedFolderItem.Shortcut -> renderShortcut(item.shortcut)
+                        }
+                    }
                 }
             }
         }

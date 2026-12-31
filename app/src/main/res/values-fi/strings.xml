@@ -502,6 +502,8 @@
     <string name="folder_name_hint">Kansion nimi</string>
     <string name="folder_select_apps">Valitse sovellukset</string>
     <string name="folder_add_apps">Lisää sovelluksia</string>
+    <string name="folder_add_items">Lisää sovellus tai pikakuvake</string>
+    <string name="folder_select_items">Lisää kohteita</string>
     <string name="folder_empty_hint">Tässä kansiossa ei vielä ole näkyviä sovelluksia.</string>
     <string name="folder_ungroup">Poista ryhmittelystä aloitusnäyttöön</string>
     <string name="folder_delete">Poista kansio</string>

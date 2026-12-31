@@ -32,6 +32,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.LiveShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.homeShortcutKey
+import io.github.bonfiglioalessio.openlauncher.data.model.topLevelHomeShortcuts
 import io.github.bonfiglioalessio.openlauncher.data.model.PrivateSpaceState
 import io.github.bonfiglioalessio.openlauncher.data.model.QuickChip
 import io.github.bonfiglioalessio.openlauncher.data.model.RailEntry
@@ -289,12 +290,25 @@ class HomeViewModel internal constructor(
     val homeShortcuts: StateFlow<List<HomeShortcut>> = (shortcutRepository?.shortcuts ?: flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val homeShortcutKeys: StateFlow<Set<String>> = homeShortcuts
-        .map { rows -> rows.mapTo(HashSet()) { it.shortcutKey } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    /** Top-level and folder-member shortcut rows, read atomically from the shortcut tables. */
+    val allShortcutRows: StateFlow<List<HomeShortcut>> = (
+        folderRepository?.observeAllShortcutRows()
+            ?: shortcutRepository?.shortcuts
+            ?: flowOf(emptyList())
+        ).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val folderShortcuts: StateFlow<List<FolderShortcut>> = (folderRepository?.observeAllFolderShortcuts() ?: flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Keys shown at top level on Home, so folder-only members are not treated as top-level pins. */
+    val homeShortcutKeys: StateFlow<Set<String>> = combine(
+        homeShortcuts,
+        folders,
+        folderShortcuts,
+    ) { rows, folderList, memberships ->
+        topLevelHomeShortcuts(rows, folderList, memberships).mapTo(HashSet()) { it.shortcutKey }
+    }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     val folderIdsByShortcutKey: StateFlow<Map<String, Set<Long>>> = folderShortcuts
         .map { rows ->
@@ -306,16 +320,21 @@ class HomeViewModel internal constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    /** Live label/state of the stored shortcuts; null until read, or when the system cannot be asked. */
+    /**
+     * Top-level and folder-member rows are all read by [HomeFolderRepository.observeAllShortcutRows]
+     * (the SQL query already adds legacy folder members missing from `home_shortcuts`), so no
+     * second in-memory merge is needed here. The live query only needs the rows that can be drawn:
+     * combined rows are a superset of home_shortcuts.
+     */
     private val liveShortcuts: StateFlow<Map<String, LiveShortcut>?> = combine(
-        homeShortcuts,
+        allShortcutRows,
         shortcutRepository?.changes ?: flowOf(0),
     ) { rows, _ -> shortcutRepository?.liveShortcuts(rows) }
         .flowOn(ioDispatcher)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val allResolvedShortcuts: StateFlow<List<HomeEntry.Shortcut>> = combine(
-        homeShortcuts,
+        allShortcutRows,
         labeledApps,
         liveShortcuts,
     ) { rows, apps, live ->
@@ -331,7 +350,7 @@ class HomeViewModel internal constructor(
         allFolderApps,
         labeledApps,
         folderShortcuts,
-        combine(homeShortcuts, liveShortcuts) { rows, live -> rows to live },
+        combine(allShortcutRows, liveShortcuts) { rows, live -> rows to live },
     ) { folderList, fApps, apps, fShortcuts, (shortcutRows, live) ->
         if (folderList.isEmpty()) emptyList()
         else buildFolderEntries(folderList, fApps, apps, fShortcuts, shortcutRows, live)
@@ -388,7 +407,7 @@ class HomeViewModel internal constructor(
         folders,
         allFolderApps,
         labeledApps,
-        combine(homeShortcuts, liveShortcuts, folderShortcuts) { rows, live, fShortcuts ->
+        combine(allShortcutRows, liveShortcuts, folderShortcuts) { rows, live, fShortcuts ->
             Triple(rows, live, fShortcuts)
         },
     ) { favs, folderList, fApps, apps, (shortcutRows, live, fShortcuts) ->
@@ -1011,13 +1030,6 @@ class HomeViewModel internal constructor(
         }
     }
 
-    fun setFolderShortcuts(folderId: Long, shortcuts: List<FolderShortcut>) {
-        val repo = folderRepository ?: return
-        viewModelScope.launch(ioDispatcher) {
-            repo.setFolderShortcuts(folderId, shortcuts)
-        }
-    }
-
     /** Starts a Home shortcut; false when the system refused (e.g. not the default launcher). */
     fun launchHomeShortcut(entry: HomeEntry.Shortcut): Boolean {
         val repo = shortcutRepository ?: return false
@@ -1079,6 +1091,7 @@ class HomeViewModel internal constructor(
         fallbackName: String,
         placement: FolderPlacement? = null,
         customIcon: String? = null,
+        shortcuts: List<FolderShortcut>? = null,
     ) {
         val repo = folderRepository ?: return
         viewModelScope.launch(ioDispatcher) {
@@ -1090,6 +1103,7 @@ class HomeViewModel internal constructor(
                 privateKeys = currentPrivateAppKeys(),
                 placement = placement,
                 customIcon = customIcon,
+                shortcuts = shortcuts,
             )
         }
     }
@@ -1244,6 +1258,9 @@ class HomeViewModel internal constructor(
     fun refreshAppsOnResume(minIntervalMs: Long = 15_000L) {
         appRepository.reconcilePendingUninstalls()
         viewModelScope.launch(ioDispatcher) {
+            // Re-pin stored shortcuts first if OpenLauncher just became the default launcher, so
+            // live shortcut lookup sees them before Home resolves entries against the pinned set.
+            shortcutRepository?.syncStoredShortcutsOnResume()
             appRepository.refreshAppsIfStale(minIntervalMs)
         }
     }

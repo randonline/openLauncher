@@ -133,6 +133,25 @@ data class FolderShortcut(
 }
 
 @Immutable
+sealed interface MixedFolderItem {
+    val stableKey: String
+
+    @Immutable
+    data class App(
+        val app: AppInfo,
+        val position: Int = 0,
+        override val stableKey: String = "app:${app.appKey}",
+    ) : MixedFolderItem
+
+    @Immutable
+    data class Shortcut(
+        val shortcut: HomeEntry.Shortcut,
+        val position: Int = shortcut.position,
+        override val stableKey: String = shortcut.stableKey,
+    ) : MixedFolderItem
+}
+
+@Immutable
 sealed interface HomeEntry {
     val position: Int
     val stableKey: String
@@ -156,9 +175,11 @@ sealed interface HomeEntry {
         val widget: StoredHomeWidget? = null,
         val widgetHeight: WidgetCarouselHeight = WidgetCarouselHeight.MEDIUM,
         val shortcuts: List<HomeEntry.Shortcut> = emptyList(),
+        /** Unified folder order: each app or shortcut appears exactly once, in stored order. */
+        val mixedItems: List<MixedFolderItem> = buildMixedFolderItems(apps, shortcuts),
     ) : HomeEntry {
         override val stableKey: String get() = "folder:$id"
-        val totalItemCount: Int get() = apps.size + shortcuts.size
+        val totalItemCount: Int get() = mixedItems.size
     }
 
     /** An app shortcut on Home, in a folder, or in the app list; [app] is the installed app that owns it. */
@@ -249,7 +270,8 @@ fun resolveShortcutEntries(
 
 /**
  * Resolves every given folder and its stored apps and shortcuts against the installed apps,
- * keeping stored order. Paused/absent/Private Space apps are skipped. Shared by Home and the app drawer.
+ * merging both streams by their shared position so apps and shortcuts can interleave. Paused,
+ * absent, and Private Space apps are skipped. Shared by Home and the app drawer.
  */
 fun buildFolderEntries(
     folders: List<HomeFolder>,
@@ -283,39 +305,102 @@ fun buildFolderEntries(
 
     return folders.map { folder ->
         val rawFolderApps = groupedFolderApps[folder.id].orEmpty()
-        val seenInFolder = HashSet<String>(rawFolderApps.size)
-        val resolvedInFolder = ArrayList<AppInfo>(rawFolderApps.size)
-        for (entry in rawFolderApps) {
+        val rawFolderShortcuts = groupedFolderShortcuts[folder.id].orEmpty()
+        val resolvedAppsByKey = LinkedHashMap<String, AppInfo>(rawFolderApps.size)
+        val resolvedShortcutsByKeyForFolder = LinkedHashMap<String, HomeEntry.Shortcut>(rawFolderShortcuts.size)
+        val mixedEntries = ArrayList<Triple<String, Int, MixedFolderItem>>(
+            rawFolderApps.size + rawFolderShortcuts.size,
+        )
+        // Apps and shortcuts live in separate tables; a shared position is the cross-type order.
+        for (item in rawFolderApps.sortedWith(compareBy<FolderApp> { it.position }.thenBy { it.appKey })) {
             val resolved = resolveAppForPersistedKey(
-                packageName = entry.packageName,
-                userHandleString = entry.userHandleString,
+                packageName = item.packageName,
+                userHandleString = item.userHandleString,
                 appsByKey = appsByKey,
                 personalByPackage = personalByPackage,
             ) ?: continue
-            if (seenInFolder.add(resolved.appKey)) {
-                resolvedInFolder.add(resolved)
-            }
+            if (resolvedAppsByKey.putIfAbsent(resolved.appKey, resolved) != null) continue
+            val key = "app:${resolved.appKey}"
+            mixedEntries.add(Triple(key, item.position, MixedFolderItem.App(resolved, position = item.position)))
         }
-        val rawFolderShortcuts = groupedFolderShortcuts[folder.id].orEmpty()
-        val seenShortcutKeys = HashSet<String>(rawFolderShortcuts.size)
-        val resolvedFolderShortcuts = ArrayList<HomeEntry.Shortcut>(rawFolderShortcuts.size)
-        for (fs in rawFolderShortcuts) {
-            val resolved = resolvedShortcutsByKey[fs.shortcutKey] ?: continue
-            if (seenShortcutKeys.add(fs.shortcutKey)) {
-                resolvedFolderShortcuts.add(resolved.copy(position = fs.position))
-            }
+        for (item in rawFolderShortcuts.sortedWith(compareBy<FolderShortcut> { it.position }.thenBy { it.shortcutKey })) {
+            val resolved = resolvedShortcutsByKey[item.shortcutKey] ?: continue
+            if (resolvedShortcutsByKeyForFolder.putIfAbsent(item.shortcutKey, resolved) != null) continue
+            val key = "shortcut:${resolved.stableKey}"
+            mixedEntries.add(
+                Triple(
+                    key,
+                    item.position,
+                    MixedFolderItem.Shortcut(resolved.copy(position = item.position), position = item.position),
+                ),
+            )
         }
+        val mixed = mixedEntries
+            .sortedWith(
+                compareBy<Triple<String, Int, MixedFolderItem>> { it.second }
+                    .thenBy { if (it.third is MixedFolderItem.App) 0 else 1 }
+                    .thenBy { it.first },
+            )
+            .map { it.third }
         HomeEntry.Folder(
             id = folder.id,
             name = folder.name,
             position = folder.position,
-            apps = resolvedInFolder,
+            apps = resolvedAppsByKey.values.toList(),
             totalStoredCount = rawFolderApps.size + rawFolderShortcuts.size,
             customIcon = folder.customIcon,
             widget = folder.storedWidget,
             widgetHeight = folder.resolvedWidgetHeight,
-            shortcuts = resolvedFolderShortcuts,
+            shortcuts = resolvedShortcutsByKeyForFolder.values.toList(),
+            mixedItems = mixed,
         )
+    }
+}
+
+/** Builds the default unified order for callers that construct a folder directly. */
+fun buildMixedFolderItems(
+    apps: List<AppInfo>,
+    shortcuts: List<HomeEntry.Shortcut>,
+): List<MixedFolderItem> {
+    val merged = ArrayList<Triple<Int, Int, MixedFolderItem>>(apps.size + shortcuts.size)
+    apps.forEachIndexed { idx, app -> merged.add(Triple(idx, 0, MixedFolderItem.App(app, position = idx))) }
+    shortcuts.forEachIndexed { idx, shortcut ->
+        merged.add(Triple(apps.size + idx, 1, MixedFolderItem.Shortcut(shortcut, position = apps.size + idx)))
+    }
+    return merged.sortedWith(
+        compareBy<Triple<Int, Int, MixedFolderItem>> { it.first }.thenBy { it.second },
+    ).map { it.third }
+}
+
+/** Keys of shortcuts that belong to a folder shown on Home (their folder row is their Home entry). */
+internal fun homeFolderShortcutKeys(
+    folders: List<HomeFolder>,
+    folderShortcuts: List<FolderShortcut>,
+): Set<String> {
+    if (folderShortcuts.isEmpty()) return emptySet()
+    val homeFolderIds = folders.filter { it.isOnHome }.mapTo(HashSet()) { it.id }
+    return folderShortcuts
+        .asSequence()
+        .filter { it.folderId in homeFolderIds }
+        .mapTo(HashSet()) { it.shortcutKey }
+}
+
+/**
+ * Shortcuts shown at top level on Home: [HomeShortcut.isOnHome] rows that are not already members
+ * of a Home folder. Legacy/promoted folder-member rows keep their single row but never duplicate
+ * at top level; drawer-only folders do not hide a Home shortcut.
+ */
+fun topLevelHomeShortcuts(
+    shortcuts: List<HomeShortcut>,
+    folders: List<HomeFolder>,
+    folderShortcuts: List<FolderShortcut>,
+): List<HomeShortcut> {
+    val inHomeFolder = homeFolderShortcutKeys(folders, folderShortcuts)
+    val seen = HashSet<String>(shortcuts.size)
+    return shortcuts.filter { shortcut ->
+        shortcut.isOnHome &&
+            shortcut.shortcutKey !in inHomeFolder &&
+            seen.add(shortcut.shortcutKey)
     }
 }
 
@@ -361,8 +446,9 @@ fun buildHomeEntries(
         liveShortcuts = liveShortcuts,
     )
 
+    val hiddenByHomeFolder = homeFolderShortcutKeys(folders, folderShortcuts)
     val shortcutEntries = resolveShortcutEntries(
-        shortcuts = shortcuts.filter { it.isOnHome },
+        shortcuts = shortcuts.filter { it.isOnHome && it.shortcutKey !in hiddenByHomeFolder },
         allApps = allApps,
         liveShortcuts = liveShortcuts,
     )

@@ -29,6 +29,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderOpenStyle
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeEntry
+import io.github.bonfiglioalessio.openlauncher.data.model.MixedFolderItem
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.MAX_OVERLAY_WIDGETS
 import io.github.bonfiglioalessio.openlauncher.data.model.SearchShortcut
@@ -440,9 +441,6 @@ internal fun BoxScope.HomeModalsHost(
                         allApps = allApps,
                         initialShortcuts = resolvedEditingFolder?.shortcuts.orEmpty(),
                         availableShortcuts = allResolvedShortcuts,
-                        onSaveShortcuts = { shortcuts ->
-                            viewModel.setFolderShortcuts(activeEditingFolder.id, shortcuts)
-                        },
                         folderWidget = activeEditingFolder.storedWidget,
                         resolvedFolderWidget = resolvedFolderWidgets[activeEditingFolder.id],
                         folderWidgetHeight = activeEditingFolder.resolvedWidgetHeight,
@@ -463,7 +461,7 @@ internal fun BoxScope.HomeModalsHost(
                         onFolderWidgetHeightChange = { height ->
                             viewModel.setFolderWidgetHeight(activeEditingFolder.id, height)
                         },
-                        onSave = { name, apps, placement, customIcon ->
+                        onSave = { name, apps, placement, customIcon, shortcuts ->
                             viewModel.updateFolder(
                                 folderId = activeEditingFolder.id,
                                 name = name,
@@ -471,6 +469,7 @@ internal fun BoxScope.HomeModalsHost(
                                 fallbackName = folderFallbackName,
                                 placement = placement,
                                 customIcon = customIcon,
+                                shortcuts = shortcuts,
                             )
                             modals.editingFolderId = null
                         },
@@ -551,7 +550,8 @@ internal fun BoxScope.HomeModalsHost(
             }
         }
         val foldersWithShortcuts = remember(resolvedFolders) {
-            resolvedFolders.filter { it.shortcuts.isNotEmpty() }.mapTo(mutableSetOf()) { it.id }
+            resolvedFolders.filter { it.mixedItems.any { item -> item is MixedFolderItem.Shortcut } }
+                .mapTo(mutableSetOf()) { it.id }
         }
         NiagaraBottomSheet(onDismiss = { modals.addToFolderApp = null }) {
             CompositionLocalProvider(LocalIconPackKey provides activeIconPackKey) {
@@ -596,7 +596,8 @@ internal fun BoxScope.HomeModalsHost(
             }
         }
         val foldersWithShortcuts = remember(resolvedFolders) {
-            resolvedFolders.filter { it.shortcuts.isNotEmpty() }.mapTo(mutableSetOf()) { it.id }
+            resolvedFolders.filter { it.mixedItems.any { item -> item is MixedFolderItem.Shortcut } }
+                .mapTo(mutableSetOf()) { it.id }
         }
         NiagaraBottomSheet(onDismiss = { modals.addToFolderShortcut = null }) {
             CompositionLocalProvider(LocalIconPackKey provides activeIconPackKey) {
