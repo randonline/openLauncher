@@ -864,6 +864,66 @@ class HomeFolderRepositoryTest {
     }
 
     @Test
+    fun `updateFolder and setFolderShortcuts collapse legacy duplicate shortcut rows`() = runTest {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val grok = webShortcut("web-grok", "Grok")
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+        val shortcutDao = db.homeShortcutDao()
+
+        // Seed legacy duplicate rows with blank and canonical serials.
+        shortcutDao.upsert(grok.copy(position = 0, userHandleString = "0"))
+        shortcutDao.upsert(grok.copy(position = 1, userHandleString = "", placement = ShortcutPlacement.FOLDER_ONLY.id))
+        assertEquals(2, shortcutDao.getAllOnce().size)
+
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.HOME,
+            shortcuts = listOf(FolderShortcut(folderId, 0, browser.packageName, "web-grok", "0")),
+        )
+
+        val afterUpdate = shortcutDao.getAllOnce()
+        assertEquals(1, afterUpdate.size)
+        assertEquals("0", afterUpdate.single().userHandleString)
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, afterUpdate.single().resolvedPlacement)
+        assertEquals(listOf("web-grok"), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+        assertEquals(listOf("0"), folderDao.getShortcutsForFolder(folderId).map { it.userHandleString })
+
+        // setFolderShortcuts must collapse both home_shortcuts and folder_shortcuts duplicates.
+        shortcutDao.upsert(grok.copy(position = 2, userHandleString = "", placement = ShortcutPlacement.FOLDER_ONLY.id))
+        folderDao.upsertFolderShortcuts(
+            listOf(FolderShortcut(folderId, 1, browser.packageName, "web-grok", "")),
+        )
+        repo.setFolderShortcuts(
+            folderId,
+            listOf(FolderShortcut(folderId, 0, browser.packageName, "web-grok", "")),
+        )
+        val afterSet = shortcutDao.getAllOnce()
+        assertEquals(1, afterSet.size)
+        assertEquals("0", afterSet.single().userHandleString)
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, afterSet.single().resolvedPlacement)
+        assertEquals(listOf("0"), folderDao.getShortcutsForFolder(folderId).map { it.userHandleString })
+        val observed = repo.observeAllShortcutRows().first()
+        assertEquals(listOf("web-grok"), observed.map { it.shortcutId })
+        assertEquals(listOf("0"), observed.map { it.userSerial })
+        val rendered = buildHomeEntries(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce(),
+            folderApps = folderDao.getAllFolderAppsOnce(),
+            allApps = listOf(browser),
+            shortcuts = afterSet,
+            liveShortcuts = mapOf(grok.shortcutKey to LiveShortcut(label = "Grok")),
+            folderShortcuts = folderDao.getAllFolderShortcutsOnce(),
+        )
+        assertEquals(
+            listOf("web-grok"),
+            rendered.filterIsInstance<HomeEntry.Folder>().single().shortcuts.map { it.shortcut.shortcutId },
+        )
+    }
+
+    @Test
     fun `saveHomeLayout keeps selected shortcut on Home when draft moves folder to Drawer and restores removed member`() = runTest {
         val browser = app("Vanadium", "app.vanadium.browser")
         val grok = webShortcut("web-grok", "Grok")

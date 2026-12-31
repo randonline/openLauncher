@@ -114,6 +114,66 @@ class HomeFolderRepository @Inject constructor(
         shortcutKey in shortcutKeysInHomeFoldersInTx()
 
     /**
+     * Loads every stored [HomeShortcut] and collapses legacy duplicate rows (canonical identity is
+     * [HomeShortcut.shortcutKey], i.e. package + shortcutId + normalized user serial) to one
+     * canonical row each. The preferred row is the one already on Home, then the one with the
+     * canonical serial (`"0"`), then the first stored row. Stale duplicate rows are deleted from
+     * `home_shortcuts`,
+     * and any matching `folder_shortcuts` membership is normalized to the canonical serial so the
+     * atomic observation query cannot surface the duplicate again. Must be called inside a
+     * transaction.
+     */
+    private suspend fun canonicalizeShortcutRowsInTx(): Map<String, HomeShortcut> {
+        val grouped = LinkedHashMap<String, MutableList<HomeShortcut>>()
+        for (row in shortcutDao.getAllOnce()) {
+            grouped.getOrPut(row.shortcutKey) { ArrayList() }.add(row)
+        }
+        val foldedKeys = HashSet<String>()
+        val result = LinkedHashMap<String, HomeShortcut>(grouped.size)
+        for ((key, matches) in grouped) {
+            val canonical = matches.firstOrNull { it.isOnHome }
+                ?: matches.firstOrNull { it.userHandleString == "0" }
+                ?: matches.first()
+            val canonicalRow = canonical.copy(userHandleString = canonical.userSerial)
+            if (matches.size > 1 || canonicalRow.userHandleString != canonical.userHandleString) {
+                foldedKeys += key
+                shortcutDao.delete(canonicalRow.packageName, canonicalRow.shortcutId, canonicalRow.userSerial)
+                shortcutDao.upsert(canonicalRow)
+            }
+            result[key] = canonicalRow
+        }
+        if (foldedKeys.isNotEmpty()) {
+            for (folderId in folderDao.getAllFoldersOnce().map { it.id }) {
+                val stored = folderDao.getShortcutsForFolder(folderId)
+                val affected = stored.filter { it.shortcutKey in foldedKeys }
+                if (affected.isEmpty()) continue
+                val normalized = ArrayList<FolderShortcut>(stored.size)
+                val seen = HashSet<String>()
+                for (item in stored) {
+                    if (item.shortcutKey !in foldedKeys) {
+                        if (seen.add(item.shortcutKey)) normalized.add(item)
+                        continue
+                    }
+                    if (!seen.add(item.shortcutKey)) continue
+                    val canonical = result[item.shortcutKey]
+                    normalized.add(
+                        FolderShortcut(
+                            folderId = folderId,
+                            position = normalized.size,
+                            packageName = canonical?.packageName ?: item.packageName,
+                            shortcutId = canonical?.shortcutId ?: item.shortcutId,
+                            userHandleString = canonical?.userSerial ?: item.userSerial,
+                        )
+                    )
+                }
+                folderDao.deleteAllShortcutsInFolder(folderId)
+                if (normalized.isNotEmpty()) folderDao.upsertFolderShortcuts(normalized)
+            }
+        }
+        return result
+    }
+
+    /**
      * Keeps stored shortcut placement consistent with Home-folder membership:
      * - a shortcut inside a Home folder is not also stored as a top-level Home shortcut
      *   (it keeps its Drawer flag);
@@ -318,9 +378,7 @@ class HomeFolderRepository @Inject constructor(
     suspend fun setFolderShortcuts(folderId: Long, shortcuts: List<FolderShortcut>) =
         database.withTransaction {
             folderDao.getFolderById(folderId) ?: return@withTransaction
-            val storedByKey = shortcutDao.getAllOnce()
-                .distinctBy { it.shortcutKey }
-                .associateBy { it.shortcutKey }
+            val storedByKey = canonicalizeShortcutRowsInTx()
             val previousKeys = folderDao.getShortcutsForFolder(folderId)
                 .mapTo(HashSet()) { it.shortcutKey }
             val beforeHomeFolderKeys = shortcutKeysInHomeFoldersInTx()
@@ -494,9 +552,7 @@ class HomeFolderRepository @Inject constructor(
         database.withTransaction {
             val existing = folderDao.getFolderById(folderId) ?: return@withTransaction
             val effectivePlacement = placement ?: existing.resolvedPlacement
-            val storedByKey = shortcutDao.getAllOnce()
-                .distinctBy { it.shortcutKey }
-                .associateBy { it.shortcutKey }
+            val storedByKey = canonicalizeShortcutRowsInTx()
             val previousShortcutKeys = folderDao.getShortcutsForFolder(folderId)
                 .mapTo(HashSet()) { it.shortcutKey }
             val beforeHomeFolderKeys = shortcutKeysInHomeFoldersInTx()
