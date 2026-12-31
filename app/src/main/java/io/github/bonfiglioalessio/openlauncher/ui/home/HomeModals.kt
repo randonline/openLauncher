@@ -440,9 +440,6 @@ internal fun BoxScope.HomeModalsHost(
                         allApps = allApps,
                         initialShortcuts = resolvedEditingFolder?.shortcuts.orEmpty(),
                         availableShortcuts = allResolvedShortcuts,
-                        onSaveShortcuts = { shortcuts ->
-                            viewModel.setFolderShortcuts(activeEditingFolder.id, shortcuts)
-                        },
                         folderWidget = activeEditingFolder.storedWidget,
                         resolvedFolderWidget = resolvedFolderWidgets[activeEditingFolder.id],
                         folderWidgetHeight = activeEditingFolder.resolvedWidgetHeight,
@@ -463,7 +460,7 @@ internal fun BoxScope.HomeModalsHost(
                         onFolderWidgetHeightChange = { height ->
                             viewModel.setFolderWidgetHeight(activeEditingFolder.id, height)
                         },
-                        onSave = { name, apps, placement, customIcon ->
+                        onSave = { name, apps, placement, customIcon, shortcuts ->
                             viewModel.updateFolder(
                                 folderId = activeEditingFolder.id,
                                 name = name,
@@ -471,6 +468,7 @@ internal fun BoxScope.HomeModalsHost(
                                 fallbackName = folderFallbackName,
                                 placement = placement,
                                 customIcon = customIcon,
+                                shortcuts = shortcuts,
                             )
                             modals.editingFolderId = null
                         },

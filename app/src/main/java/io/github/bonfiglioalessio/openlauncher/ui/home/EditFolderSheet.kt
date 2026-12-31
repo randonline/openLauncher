@@ -89,7 +89,13 @@ fun EditFolderSheet(
     initialName: String,
     initialApps: List<FolderApp>,
     allApps: List<AppInfo>,
-    onSave: (name: String, apps: List<FolderApp>, placement: FolderPlacement, customIcon: String?) -> Unit,
+    onSave: (
+        name: String,
+        apps: List<FolderApp>,
+        placement: FolderPlacement,
+        customIcon: String?,
+        shortcuts: List<FolderShortcut>?,
+    ) -> Unit,
     onUngroup: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -110,7 +116,6 @@ fun EditFolderSheet(
     onFolderWidgetHeightChange: ((WidgetCarouselHeight) -> Unit)? = null,
     initialShortcuts: List<HomeEntry.Shortcut> = emptyList(),
     availableShortcuts: List<HomeEntry.Shortcut> = emptyList(),
-    onSaveShortcuts: ((List<FolderShortcut>) -> Unit)? = null,
 ) {
     var folderName by remember { mutableStateOf(initialName.take(MAX_FOLDER_NAME_LENGTH)) }
     var placement by remember { mutableStateOf(initialPlacement) }
@@ -201,10 +206,12 @@ fun EditFolderSheet(
                                 val normalized = folderAppsList.mapIndexed { idx, app ->
                                     app.copy(position = idx)
                                 }
-                                if (onSaveShortcuts != null) {
+                                val savedShortcuts = if (isNewFolder) {
+                                    null
+                                } else {
                                     val shortcutMap = (initialShortcuts + availableShortcuts)
                                         .associateBy { it.shortcut.shortcutKey }
-                                    val savedShortcuts = selectedShortcutKeys.mapIndexedNotNull { idx, key ->
+                                    selectedShortcutKeys.mapIndexedNotNull { idx, key ->
                                         val sc = shortcutMap[key]?.shortcut ?: return@mapIndexedNotNull null
                                         FolderShortcut(
                                             folderId = 0L,
@@ -214,9 +221,9 @@ fun EditFolderSheet(
                                             userHandleString = sc.userSerial,
                                         )
                                     }
-                                    onSaveShortcuts(savedShortcuts)
                                 }
-                                onSave(folderName, normalized, placement, customIcon)
+                                // One callback saves folder metadata and shortcut membership atomically.
+                                onSave(folderName, normalized, placement, customIcon, savedShortcuts)
                             },
                         ) {
                             Text(
@@ -674,7 +681,7 @@ fun EditFolderSheet(
                     )
                 }
 
-                if (!isNewFolder && onSaveShortcuts != null && (availableShortcuts.isNotEmpty() || initialShortcuts.isNotEmpty())) {
+                if (!isNewFolder && (availableShortcuts.isNotEmpty() || initialShortcuts.isNotEmpty())) {
                     val allShortcutOptions = remember(availableShortcuts, initialShortcuts) {
                         (initialShortcuts + availableShortcuts).distinctBy { it.shortcut.shortcutKey }
                     }

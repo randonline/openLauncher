@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.calendar.countShownCalendars
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
+import io.github.bonfiglioalessio.openlauncher.data.model.topLevelHomeShortcuts
 import io.github.bonfiglioalessio.openlauncher.data.repository.PrefsRepository
 import io.github.bonfiglioalessio.openlauncher.data.weather.formatWeatherTemperature
 import io.github.bonfiglioalessio.openlauncher.data.weather.isWeatherSnapshotFresh
@@ -196,7 +197,8 @@ private fun ShowFavoritesOnHomeRow(ui: SettingsUi) {
 
 @Composable
 private fun ManageFavoritesRow(ui: SettingsUi) {
-    val homeItemsCount = ui.favorites.size + ui.folders.count { it.isOnHome } + ui.homeShortcuts.size
+    val homeItemsCount = ui.favorites.size + ui.folders.count { it.isOnHome } +
+        topLevelHomeShortcuts(ui.homeShortcuts, ui.folders, ui.folderShortcuts).size
     SettingsAction(
         setting = Setting.MANAGE_FAVORITES,
         subtitle = pluralStringResource(R.plurals.settings_favorites_count, homeItemsCount, homeItemsCount),

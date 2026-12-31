@@ -122,6 +122,57 @@ class ShortcutPlacementAndFolderTest {
     }
 
     @Test
+    fun `a Home folder membership hides a stale top-level row while a drawer folder does not`() {
+        val chrome = app("com.android.chrome", "Chrome")
+        val folderOnly = HomeShortcut(
+            0,
+            "com.android.chrome",
+            "s_folder",
+            "Folder Sc",
+            placement = ShortcutPlacement.HOME.id,
+        )
+        val drawerMember = HomeShortcut(
+            1,
+            "com.android.chrome",
+            "s_drawer_member",
+            "Drawer Member",
+            placement = ShortcutPlacement.HOME.id,
+        )
+        val homeFolder = HomeFolder(id = 1L, name = "Home", position = 0)
+        val drawerFolder = HomeFolder(
+            id = 2L,
+            name = "Drawer",
+            position = 1,
+            placement = FolderPlacement.DRAWER.id,
+        )
+        val memberships = listOf(
+            FolderShortcut(1L, 0, "com.android.chrome", "s_folder", "0"),
+            FolderShortcut(2L, 0, "com.android.chrome", "s_drawer_member", "0"),
+        )
+
+        assertTrue(
+            topLevelHomeShortcuts(listOf(folderOnly, drawerMember), listOf(homeFolder, drawerFolder), memberships)
+                .map { it.shortcutId } == listOf("s_drawer_member"),
+        )
+        val entries = buildHomeEntries(
+            favorites = emptyList(),
+            folders = listOf(homeFolder, drawerFolder),
+            folderApps = emptyList(),
+            allApps = listOf(chrome),
+            shortcuts = listOf(folderOnly, drawerMember),
+            folderShortcuts = memberships,
+        )
+        assertEquals(
+            listOf("s_drawer_member"),
+            entries.filterIsInstance<HomeEntry.Shortcut>().map { it.shortcut.shortcutId },
+        )
+        assertEquals(
+            listOf("s_folder"),
+            entries.filterIsInstance<HomeEntry.Folder>().single().shortcuts.map { it.shortcut.shortcutId },
+        )
+    }
+
+    @Test
     fun `buildAppIndex merges personal shortcuts by custom label and creates work section for work shortcuts`() {
         val alpha = app("com.example.alpha", "Alpha")
         val chrome = app("com.android.chrome", "Chrome")
@@ -174,17 +225,22 @@ class ShortcutPlacementAndFolderTest {
             fallbackName = "Folder",
             placement = FolderPlacement.HOME,
         )
-        // Home folder removes Home flag while preserving Drawer flag.
-        assertEquals(ShortcutPlacement.DRAWER, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
+        // Inside a Home folder the stored row is folder-only; the Drawer flag is remembered and
+        // restored once the shortcut leaves the folder.
+        val inFolder = db.homeShortcutDao().getAllOnce().single()
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, inFolder.resolvedPlacement)
+        assertTrue(inFolder.isInDrawer)
 
         // Turning off Drawer leaves it FOLDER_ONLY while still inside the folder.
         val stored = db.homeShortcutDao().getAllOnce().single()
         repo.setShortcutPlacement(stored, onHome = false, inDrawer = false)
         assertEquals(ShortcutPlacement.FOLDER_ONLY, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
 
-        // Removing from folder deletes the orphaned FOLDER_ONLY shortcut.
+        // Removing from a Home folder restores the pre-folder placement; a shortcut that was
+        // promoted from folder-only has no top-level Home to return to and is pruned.
         assertFalse(repo.toggleShortcutInFolder(db.homeShortcutDao().getAllOnce().single(), folderId))
         assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
+        assertTrue(db.folderDao().getAllFolderShortcutsOnce().isEmpty())
 
         // Create again, put in folder, ungroup promotes it back to Home.
         repo.addHomeShortcut(sc.copy(placement = ShortcutPlacement.FOLDER_ONLY.id))

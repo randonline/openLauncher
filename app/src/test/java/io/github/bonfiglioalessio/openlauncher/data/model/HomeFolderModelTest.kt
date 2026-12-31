@@ -233,4 +233,82 @@ class HomeFolderModelTest {
         assertNull(entries[1].widget)
         assertEquals(WidgetCarouselHeight.MEDIUM, entries[1].widgetHeight)
     }
+
+    @Test
+    fun `buildFolderEntries keeps the same shortcut id distinct across profiles and normalizes blank serial`() {
+        val personalBrowser = app("Vanadium", "app.vanadium.browser", serial = 0L)
+        val workBrowser = app("Vanadium Work", "app.vanadium.browser", serial = 10L, isWork = true)
+        val folder = HomeFolder(id = 1L, name = "AI", position = 0)
+        val folderShortcuts = listOf(
+            // Legacy rows can still carry a blank serial, which means personal ("0").
+            FolderShortcut(1L, 0, "app.vanadium.browser", "web-grok", ""),
+            FolderShortcut(1L, 1, "app.vanadium.browser", "web-grok", "10"),
+        )
+        val shortcuts = listOf(
+            HomeShortcut(
+                position = 0,
+                packageName = "app.vanadium.browser",
+                shortcutId = "web-grok",
+                label = "Grok",
+                userHandleString = "0",
+                placement = ShortcutPlacement.FOLDER_ONLY.id,
+            ),
+            HomeShortcut(
+                position = 1,
+                packageName = "app.vanadium.browser",
+                shortcutId = "web-grok",
+                label = "Grok Work",
+                userHandleString = "10",
+                placement = ShortcutPlacement.FOLDER_ONLY.id,
+            ),
+        )
+        val live = mapOf(
+            homeShortcutKey("app.vanadium.browser", "0", "web-grok") to LiveShortcut(label = "Grok"),
+            homeShortcutKey("app.vanadium.browser", "10", "web-grok") to LiveShortcut(label = "Grok Work"),
+        )
+
+        val entry = buildFolderEntries(
+            folders = listOf(folder),
+            folderApps = emptyList(),
+            allApps = listOf(personalBrowser, workBrowser),
+            folderShortcuts = folderShortcuts,
+            shortcuts = shortcuts,
+            liveShortcuts = live,
+        ).single()
+        assertEquals(listOf("Grok", "Grok Work"), entry.shortcuts.map { it.label })
+        assertEquals(listOf("0", "10"), entry.shortcuts.map { it.shortcut.userSerial })
+        assertEquals(listOf(0L, 10L), entry.shortcuts.map { it.app.userSerialNumber })
+        assertEquals(2, entry.shortcuts.map { it.stableKey }.toSet().size)
+    }
+
+    @Test
+    fun `buildFolderEntries resolves folder-only membership without a home_shortcuts row`() {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val folder = HomeFolder(id = 1L, name = "AI", position = 0)
+        val folderShortcuts = listOf(
+            FolderShortcut(1L, 0, "app.vanadium.browser", "web-grok", "0"),
+        )
+        val folderOnly = HomeShortcut(
+            position = 0,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-grok",
+            label = "",
+            userHandleString = "0",
+            placement = ShortcutPlacement.FOLDER_ONLY.id,
+        )
+        val live = mapOf(
+            homeShortcutKey("app.vanadium.browser", "0", "web-grok") to LiveShortcut(label = "Grok"),
+        )
+        val entry = buildFolderEntries(
+            folders = listOf(folder),
+            folderApps = emptyList(),
+            allApps = listOf(browser),
+            folderShortcuts = folderShortcuts,
+            shortcuts = listOf(folderOnly),
+            liveShortcuts = live,
+        ).single()
+        assertEquals(listOf("web-grok"), entry.shortcuts.map { it.shortcut.shortcutId })
+        assertEquals(listOf("Grok"), entry.shortcuts.map { it.label })
+        assertTrue(entry.apps.isEmpty())
+    }
 }
