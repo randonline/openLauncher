@@ -502,6 +502,8 @@
     <string name="folder_name_hint">Nom du dossier</string>
     <string name="folder_select_apps">Choisir des applications</string>
     <string name="folder_add_apps">Ajouter des applications</string>
+    <string name="folder_add_items">Ajouter une application ou un raccourci</string>
+    <string name="folder_select_items">Ajouter des éléments</string>
     <string name="folder_empty_hint">Aucune application visible dans ce dossier.</string>
     <string name="folder_ungroup">Dissocier vers l\'accueil</string>
     <string name="folder_delete">Supprimer le dossier</string>

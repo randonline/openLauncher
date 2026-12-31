@@ -225,17 +225,22 @@ class ShortcutPlacementAndFolderTest {
             fallbackName = "Folder",
             placement = FolderPlacement.HOME,
         )
-        // Home folder removes Home flag while preserving Drawer flag.
-        assertEquals(ShortcutPlacement.DRAWER, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
+        // Inside a Home folder the stored row is folder-only; the Drawer flag is remembered and
+        // restored once the shortcut leaves the folder.
+        val inFolder = db.homeShortcutDao().getAllOnce().single()
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, inFolder.resolvedPlacement)
+        assertTrue(inFolder.isInDrawer)
 
         // Turning off Drawer leaves it FOLDER_ONLY while still inside the folder.
         val stored = db.homeShortcutDao().getAllOnce().single()
         repo.setShortcutPlacement(stored, onHome = false, inDrawer = false)
         assertEquals(ShortcutPlacement.FOLDER_ONLY, db.homeShortcutDao().getAllOnce().single().resolvedPlacement)
 
-        // Removing from folder deletes the orphaned FOLDER_ONLY shortcut.
+        // Removing from a Home folder restores the pre-folder placement; a shortcut that was
+        // promoted from folder-only has no top-level Home to return to and is pruned.
         assertFalse(repo.toggleShortcutInFolder(db.homeShortcutDao().getAllOnce().single(), folderId))
         assertTrue(db.homeShortcutDao().getAllOnce().isEmpty())
+        assertTrue(db.folderDao().getAllFolderShortcutsOnce().isEmpty())
 
         // Create again, put in folder, ungroup promotes it back to Home.
         repo.addHomeShortcut(sc.copy(placement = ShortcutPlacement.FOLDER_ONLY.id))

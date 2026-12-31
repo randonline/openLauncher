@@ -4,9 +4,11 @@ import android.os.Process
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -229,6 +231,58 @@ class HomeLayoutDraftTest {
     }
 
     @Test
+    fun `mixed app and shortcut positions are retained and new rows append after both streams`() {
+        val folder = HomeFolder(id = 9L, name = "AI", position = 0)
+        val hermes = app("Hermes Agent", "com.hermes")
+        val grokBot = app("Grok Bot", "com.grok.bot")
+        val grok = HomeShortcut(position = 1, packageName = "app.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val octopus = HomeShortcut(position = 3, packageName = "app.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = mapOf(
+                9L to listOf(
+                    FolderApp(9L, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+                    FolderApp(9L, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+                ),
+            ),
+            shortcuts = listOf(grok, octopus),
+            folderShortcutsByFolderId = mapOf(
+                9L to listOf(
+                    FolderShortcut(9L, 1, grok.packageName, grok.shortcutId, "0"),
+                    FolderShortcut(9L, 3, octopus.packageName, octopus.shortcutId, "0"),
+                ),
+            ),
+        )
+
+        val saved = initial.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = listOf(
+                FolderApp(9L, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+                FolderApp(9L, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+            ),
+            fallbackName = "Folder",
+            shortcuts = listOf(
+                FolderShortcut(9L, 1, grok.packageName, grok.shortcutId, "0"),
+                FolderShortcut(9L, 3, octopus.packageName, octopus.shortcutId, "0"),
+            ),
+        )
+        assertEquals(listOf(0, 2), saved.folderApps[9L]?.map { it.position })
+        assertEquals(listOf(1, 3), saved.shortcutsForFolder(9L).map { it.position })
+
+        val withNewApp = saved.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = saved.folderApps[9L].orEmpty() + FolderApp(9L, 0, "com.new", null, "New App", "0"),
+            fallbackName = "Folder",
+            shortcuts = saved.shortcutsForFolder(9L),
+        )
+        assertEquals(listOf(0, 2, 4), withNewApp.folderApps[9L]?.map { it.position })
+        assertEquals(listOf(1, 3), withNewApp.shortcutsForFolder(9L).map { it.position })
+    }
+
+    @Test
     fun `mergeAppIntoFolder moves pinned shortcuts into folderShortcuts and keeps web apps distinct`() {
         val folder = HomeFolder(id = 7L, name = "AI", position = 0)
         val grok = HomeShortcut(position = 1, packageName = "com.vanadium.browser", shortcutId = "web-grok", label = "Grok")
@@ -323,7 +377,7 @@ class HomeLayoutDraftTest {
     }
 
     @Test
-    fun `folder editor save retains selected shortcut membership after the outer folder save`() {
+    fun `folder editor save retains selected shortcut membership and removal restores top-level Home`() {
         val folder = HomeFolder(id = 9L, name = "singularity", position = 0)
         val grok = HomeShortcut(position = 1, packageName = "app.vanadium.browser", shortcutId = "web-grok", label = "Grok")
         val octopus = HomeShortcut(position = 2, packageName = "app.vanadium.browser", shortcutId = "web-octopus", label = "Octopus")
@@ -341,16 +395,14 @@ class HomeLayoutDraftTest {
             shortcutId = "web-grok",
             userHandleString = "0",
         )
-        val afterSelection = initial.setFolderShortcutMembers(9L, listOf(selected))
-        assertEquals(listOf("web-grok"), afterSelection.shortcutsForFolder(9L).map { it.shortcutId })
 
-        // Mirrors EditFolderSheet's two callbacks: onSaveShortcuts followed by onSave.
-        val afterSave = afterSelection.applyFolderEdit(
+        // One atomic draft save replaces the folder metadata and shortcut membership together.
+        val afterSave = initial.applyFolderEdit(
             folderId = 9L,
             name = "singularity",
             apps = emptyList(),
             fallbackName = "Folder",
-            shortcuts = afterSelection.shortcutsForFolder(9L),
+            shortcuts = listOf(selected),
         )
         assertEquals(listOf("web-grok"), afterSave.shortcutsForFolder(9L).map { it.shortcutId })
         assertEquals(
@@ -358,17 +410,93 @@ class HomeLayoutDraftTest {
             afterSave.entries.map { it.stableKey },
         )
 
-        // Removing the selected shortcut through the editor also persists in the outer draft.
-        val afterRemove = afterSave.setFolderShortcutMembers(9L, emptyList()).applyFolderEdit(
+        // Removing the selected shortcut from the Home folder returns it to top-level Home.
+        val afterRemove = afterSave.applyFolderEdit(
             folderId = 9L,
             name = "singularity",
             apps = emptyList(),
             fallbackName = "Folder",
+            shortcuts = emptyList(),
         )
         assertTrue(afterRemove.shortcutsForFolder(9L).isEmpty())
         assertEquals(
-            setOf("folder:9", "shortcut:app.vanadium.browser|0|web-octopus"),
+            setOf(
+                "folder:9",
+                "shortcut:app.vanadium.browser|0|web-grok",
+                "shortcut:app.vanadium.browser|0|web-octopus",
+            ),
             afterRemove.entries.map { it.stableKey }.toSet(),
+        )
+    }
+
+    @Test
+    fun `drawer-only shortcut stays out of top-level Home when removed from a Home folder`() {
+        val folder = HomeFolder(id = 9L, name = "AI", position = 0)
+        val grok = HomeShortcut(
+            position = 1,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-grok",
+            label = "Grok",
+            placement = ShortcutPlacement.DRAWER.id,
+        )
+        val selected = FolderShortcut(9L, 0, "app.vanadium.browser", "web-grok", "0")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok),
+            folderShortcutsByFolderId = mapOf(9L to listOf(selected)),
+        )
+        assertEquals(emptyList<String>(), initial.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.shortcut.shortcutId })
+
+        val afterRemove = initial.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = emptyList(),
+        )
+        assertTrue(afterRemove.shortcutsForFolder(9L).isEmpty())
+        assertEquals(
+            emptyList<String>(),
+            afterRemove.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.shortcut.shortcutId },
+        )
+    }
+
+    @Test
+    fun `selecting a shortcut while moving a Home folder to Drawer keeps it top-level on Home`() {
+        val folder = HomeFolder(id = 9L, name = "AI", position = 0)
+        val grok = HomeShortcut(position = 1, packageName = "app.vanadium.browser", shortcutId = "web-grok", label = "Grok")
+        val initial = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok),
+            folderShortcutsByFolderId = mapOf(9L to emptyList()),
+        )
+        val selected = FolderShortcut(
+            folderId = 9L,
+            position = 0,
+            packageName = "app.vanadium.browser",
+            shortcutId = "web-grok",
+            userHandleString = "0",
+        )
+
+        val edited = initial.applyFolderEdit(
+            folderId = 9L,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = listOf(selected),
+        )
+
+        assertEquals(FolderPlacement.DRAWER, (edited.entries.first() as HomeEditEntry.Folder).resolvedPlacement)
+        assertEquals(listOf("web-grok"), edited.shortcutsForFolder(9L).map { it.shortcutId })
+        assertEquals(
+            listOf("folder:9", "shortcut:app.vanadium.browser|0|web-grok"),
+            edited.entries.map { it.stableKey },
         )
     }
 

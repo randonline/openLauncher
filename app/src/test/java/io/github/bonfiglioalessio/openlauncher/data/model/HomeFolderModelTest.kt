@@ -282,6 +282,64 @@ class HomeFolderModelTest {
     }
 
     @Test
+    fun `buildFolderEntries merges apps and shortcuts by shared position for mixed folder order`() {
+        val browser = app("Vanadium", "app.vanadium.browser")
+        val hermes = app("Hermes Agent", "com.hermes")
+        val grokBot = app("Grok Bot", "com.grok.bot")
+        val folder = HomeFolder(id = 1L, name = "AI", position = 0)
+        val folderApps = listOf(
+            FolderApp(1L, 0, hermes.packageName, hermes.activityClassName, hermes.appLabel, "0"),
+            FolderApp(1L, 2, grokBot.packageName, grokBot.activityClassName, grokBot.appLabel, "0"),
+        )
+        val folderShortcuts = listOf(
+            FolderShortcut(1L, 1, browser.packageName, "web-grok", "0"),
+            FolderShortcut(1L, 3, browser.packageName, "web-octopus", "0"),
+        )
+        val shortcuts = listOf(
+            HomeShortcut(
+                position = 0,
+                packageName = browser.packageName,
+                shortcutId = "web-grok",
+                label = "Grok",
+                placement = ShortcutPlacement.FOLDER_ONLY.id,
+            ),
+            HomeShortcut(
+                position = 1,
+                packageName = browser.packageName,
+                shortcutId = "web-octopus",
+                label = "Octopus",
+                placement = ShortcutPlacement.FOLDER_ONLY.id,
+            ),
+        )
+        val live = mapOf(
+            homeShortcutKey(browser.packageName, "0", "web-grok") to LiveShortcut(label = "Grok"),
+            homeShortcutKey(browser.packageName, "0", "web-octopus") to LiveShortcut(label = "Octopus"),
+        )
+
+        val entry = buildFolderEntries(
+            folders = listOf(folder),
+            folderApps = folderApps,
+            allApps = listOf(browser, hermes, grokBot),
+            folderShortcuts = folderShortcuts,
+            shortcuts = shortcuts,
+            liveShortcuts = live,
+        ).single()
+
+        assertEquals(
+            listOf("Hermes Agent", "Grok", "Grok Bot", "Octopus"),
+            entry.mixedItems.map { item ->
+                when (item) {
+                    is MixedFolderItem.App -> item.app.appLabel
+                    is MixedFolderItem.Shortcut -> item.shortcut.label
+                }
+            },
+        )
+        assertEquals(4, entry.totalItemCount)
+        assertEquals(listOf("Hermes Agent", "Grok Bot"), entry.apps.map { it.appLabel })
+        assertEquals(listOf("Grok", "Octopus"), entry.shortcuts.map { it.label })
+    }
+
+    @Test
     fun `buildFolderEntries resolves folder-only membership without a home_shortcuts row`() {
         val browser = app("Vanadium", "app.vanadium.browser")
         val folder = HomeFolder(id = 1L, name = "AI", position = 0)
