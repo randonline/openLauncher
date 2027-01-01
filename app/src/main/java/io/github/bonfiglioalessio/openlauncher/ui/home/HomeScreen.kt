@@ -1937,7 +1937,7 @@ internal fun HomeScreen(
                             initialName = "",
                             initialApps = emptyList(),
                             allApps = allApps,
-                            onSave = { name, apps, placement, customIcon ->
+                            onSave = { name, apps, placement, customIcon, _ ->
                                 addPendingFolder(name, apps, placement, customIcon)
                             },
                             onUngroup = null,

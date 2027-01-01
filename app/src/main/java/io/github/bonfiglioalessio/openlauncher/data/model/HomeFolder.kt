@@ -133,6 +133,40 @@ data class FolderShortcut(
     val shortcutKey: String get() = homeShortcutKey(packageName, userSerial, shortcutId)
 }
 
+/**
+ * Result of applying the folder picker's checkbox selection to the current mixed folder order.
+ * Existing rows keep their order; newly checked apps and shortcuts append in picker order.
+ */
+fun <T> applyFolderPickerSelection(
+    current: List<T>,
+    selectedAppKeys: Set<String>,
+    selectedShortcutKeys: Set<String>,
+    appKeyOf: (T) -> String?,
+    shortcutKeyOf: (T) -> String?,
+    app: (String) -> T?,
+    shortcut: (String) -> T?,
+    appOrder: List<String>,
+    shortcutOrder: List<String>,
+    keepMissingApps: (T) -> Boolean = { false },
+): List<T> {
+    val kept = current.filter { item ->
+        val appKey = appKeyOf(item)
+        if (appKey != null) appKey in selectedAppKeys || keepMissingApps(item)
+        else shortcutKeyOf(item) in selectedShortcutKeys
+    }
+    val keptApps = kept.mapNotNull(appKeyOf).toHashSet()
+    val keptShortcuts = kept.mapNotNull(shortcutKeyOf).toHashSet()
+    val addedApps = appOrder.asSequence()
+        .filter { it in selectedAppKeys && it !in keptApps }
+        .mapNotNull(app)
+        .toList()
+    val addedShortcuts = shortcutOrder.asSequence()
+        .filter { it in selectedShortcutKeys && it !in keptShortcuts }
+        .mapNotNull(shortcut)
+        .toList()
+    return kept + addedApps + addedShortcuts
+}
+
 @Immutable
 sealed interface HomeEntry {
     val position: Int

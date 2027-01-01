@@ -234,4 +234,50 @@ class HomeFolderModelTest {
         assertNull(entries[1].widget)
         assertEquals(WidgetCarouselHeight.MEDIUM, entries[1].widgetHeight)
     }
+
+    @Test
+    fun `applyFolderPickerSelection keeps existing order appends new items and keeps missing apps`() {
+        val current = listOf(
+            "app:com.hermes|0",
+            "shortcut:com.browser|0|web-grok",
+            "app:com.grok.bot|0",
+            "app:com.missing|0",
+            "shortcut:com.browser|0|web-remove",
+        )
+        val availableShortcuts = setOf(
+            "shortcut:com.browser|0|web-grok",
+            "shortcut:com.browser|0|web-octopus",
+        )
+
+        val applied = applyFolderPickerSelection(
+            current = current,
+            selectedAppKeys = setOf("com.hermes|0", "com.grok.bot|0", "com.new|0"),
+            selectedShortcutKeys = setOf(
+                "shortcut:com.browser|0|web-grok",
+                "shortcut:com.browser|0|web-octopus",
+            ),
+            appKeyOf = { item -> item.removePrefix("app:").takeIf { item.startsWith("app:") } },
+            shortcutKeyOf = { item -> item.takeIf { it.startsWith("shortcut:") } },
+            app = { key -> "app:$key".takeIf { key == "com.new|0" } },
+            shortcut = { key -> key.takeIf { it in availableShortcuts } },
+            appOrder = listOf("com.hermes|0", "com.new|0", "com.grok.bot|0"),
+            shortcutOrder = listOf(
+                "shortcut:com.browser|0|web-grok",
+                "shortcut:com.browser|0|web-octopus",
+            ),
+            keepMissingApps = { item -> item == "app:com.missing|0" },
+        )
+
+        assertEquals(
+            listOf(
+                "app:com.hermes|0",
+                "shortcut:com.browser|0|web-grok",
+                "app:com.grok.bot|0",
+                "app:com.missing|0",
+                "app:com.new|0",
+                "shortcut:com.browser|0|web-octopus",
+            ),
+            applied,
+        )
+    }
 }

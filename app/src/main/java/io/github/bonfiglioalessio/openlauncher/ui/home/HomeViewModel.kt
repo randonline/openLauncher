@@ -1097,6 +1097,7 @@ class HomeViewModel internal constructor(
         fallbackName: String,
         placement: FolderPlacement? = null,
         customIcon: String? = null,
+        shortcuts: List<FolderShortcut>? = null,
     ) {
         val repo = folderRepository ?: return
         viewModelScope.launch(ioDispatcher) {
@@ -1108,6 +1109,7 @@ class HomeViewModel internal constructor(
                 privateKeys = currentPrivateAppKeys(),
                 placement = placement,
                 customIcon = customIcon,
+                shortcuts = shortcuts,
             )
         }
     }
