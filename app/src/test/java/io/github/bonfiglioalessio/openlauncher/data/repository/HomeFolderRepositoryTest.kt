@@ -456,6 +456,75 @@ class HomeFolderRepositoryTest {
     }
 
     @Test
+    fun `saveHomeLayout persists a shortcut dragged onto a folder and removes its top-level copy`() = runTest {
+        val chat = app("Chat", "com.chat")
+        val timer = shortcut("com.tools", "timer")
+        assertTrue(repo.addHomeShortcut(timer))
+        val folderId = repo.createFolder("Tools", listOf(chat), "Folder")
+        repo.addHomeShortcut(shortcut("com.tools", "stopwatch"))
+
+        // Mirrors Settings -> Manage & reorder favorites: build the draft from stored state, drop
+        // the Timer shortcut onto the Tools folder, save, and reload.
+        val draft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce().filter { it.isOnHome },
+            folderAppsByFolderId = folderDao.getAllFolderAppsOnce().groupBy { it.folderId },
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            folderShortcutsByFolderId = folderDao.getAllFolderShortcutsOnce().groupBy { it.folderId },
+        )
+        val timerIndex = draft.entries.indexOfFirst {
+            it is HomeEditEntry.Shortcut && it.shortcut.shortcutId == "timer"
+        }
+        val folderIndex = draft.entries.indexOfFirst {
+            it is HomeEditEntry.Folder && it.id == folderId
+        }
+        assertTrue(timerIndex >= 0 && folderIndex >= 0)
+
+        val merged = draft.mergeAppIntoFolder(timerIndex, folderIndex)
+        repo.saveHomeLayout(merged, "Folder")
+
+        // Reload from storage: the folder now owns the shortcut exactly once.
+        val reloaded = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce().filter { it.isOnHome },
+            folderAppsByFolderId = folderDao.getAllFolderAppsOnce().groupBy { it.folderId },
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            folderShortcutsByFolderId = folderDao.getAllFolderShortcutsOnce().groupBy { it.folderId },
+        )
+        assertEquals(listOf("timer"), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+        assertEquals(listOf("folder:$folderId", "shortcut:com.tools|0|stopwatch"), reloaded.entries.map { it.stableKey })
+        // The Timer row is no longer a top-level Home shortcut (only Stopwatch remains there).
+        assertEquals(
+            listOf("stopwatch"),
+            db.homeShortcutDao().getAllOnce().filter { it.isOnHome }.map { it.shortcutId },
+        )
+    }
+
+    @Test
+    fun `saveHomeLayout without folder shortcut map keeps stored memberships untouched`() = runTest {
+        val timer = shortcut("com.tools", "timer")
+        assertTrue(repo.addHomeShortcut(timer))
+        val folderId = repo.createFolder("Tools", emptyList(), "Folder")
+        repo.updateFolder(
+            folderId = folderId,
+            name = "Tools",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = listOf(FolderShortcut(folderId, 0, timer.packageName, timer.shortcutId, timer.userSerial)),
+        )
+
+        // Legacy drafts built without memberships (null map) must not wipe folder_shortcuts.
+        val legacyDraft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce().filter { it.isOnHome },
+            folderAppsByFolderId = folderDao.getAllFolderAppsOnce().groupBy { it.folderId },
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+        )
+        repo.saveHomeLayout(legacyDraft, "Folder")
+        assertEquals(listOf("timer"), folderDao.getShortcutsForFolder(folderId).map { it.shortcutId })
+    }
+
+    @Test
     fun `updateFolder saves apps and shortcut membership atomically`() = runTest {
         val chat = app("Chat", "com.chat")
         val web = shortcut("com.browser", "web-grok")

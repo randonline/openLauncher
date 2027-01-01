@@ -4,6 +4,8 @@ import android.os.Process
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import org.junit.Assert.assertEquals
@@ -55,6 +57,125 @@ class HomeLayoutDraftTest {
         val afterDupMerge = merged.mergeAppIntoFolder(fromIndex = 1, targetFolderIndex = 0)
         assertEquals(1, afterDupMerge.entries.size)
         assertEquals(3, afterDupMerge.folderApps[5L]?.size)
+    }
+
+    @Test
+    fun `mergeAppIntoFolder moves a top-level shortcut into folderShortcuts without duplicates`() {
+        val fav0 = FavoriteApp(position = 0, packageName = "com.whatsapp", displayName = "WhatsApp", userHandleString = "0")
+        val folder = HomeFolder(id = 5L, name = "Social", position = 1)
+        val timer = HomeShortcut(
+            position = 2,
+            packageName = "com.tools",
+            shortcutId = "timer",
+            label = "Timer",
+            userHandleString = "0",
+        )
+        val initial = HomeEditDraft.fromStored(
+            favorites = listOf(fav0),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(timer),
+            folderShortcutsByFolderId = mapOf(5L to emptyList()),
+        )
+        assertEquals(listOf("app:com.whatsapp|0", "folder:5", "shortcut:com.tools|0|timer"), initial.entries.map { it.stableKey })
+
+        // Drag the shortcut (index 2) onto folder Social (index 1)
+        val merged = initial.mergeAppIntoFolder(fromIndex = 2, targetFolderIndex = 1)
+        assertEquals(listOf("app:com.whatsapp|0", "folder:5"), merged.entries.map { it.stableKey })
+        assertEquals(listOf("com.tools|0|timer"), merged.shortcutsForFolder(5L).map { it.shortcutKey })
+        assertEquals(listOf(0), merged.shortcutsForFolder(5L).map { it.position })
+
+        // Dropping the same shortcut again does not duplicate its membership.
+        val again = merged.copy(entries = merged.entries + HomeEditEntry.Shortcut(timer))
+        val duplicate = again.mergeAppIntoFolder(fromIndex = again.entries.lastIndex, targetFolderIndex = 1)
+        assertEquals(1, duplicate.shortcutsForFolder(5L).size)
+
+        // Dropping a folder onto a folder is a no-op, and merging without memberships still records the shortcut.
+        assertSame(initial, initial.mergeAppIntoFolder(fromIndex = 1, targetFolderIndex = 1))
+        val legacy = HomeEditDraft.fromStored(
+            favorites = listOf(fav0),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(timer),
+        )
+        val mergedLegacy = legacy.mergeAppIntoFolder(fromIndex = 2, targetFolderIndex = 1)
+        assertEquals(listOf("com.tools|0|timer"), mergedLegacy.shortcutsForFolder(5L).map { it.shortcutKey })
+    }
+
+    @Test
+    fun `fromStored hides shortcuts already inside a Home folder and keeps drawer folder members top-level`() {
+        val homeFolder = HomeFolder(id = 5L, name = "Home Folder", position = 0)
+        val drawerFolder = HomeFolder(id = 6L, name = "Drawer Folder", position = 1, placement = FolderPlacement.DRAWER.id)
+        val inHome = HomeShortcut(position = 2, packageName = "com.tools", shortcutId = "timer", label = "Timer")
+        val inDrawer = HomeShortcut(position = 3, packageName = "com.tools", shortcutId = "stopwatch", label = "Stopwatch")
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(homeFolder, drawerFolder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(inHome, inDrawer),
+            folderShortcutsByFolderId = mapOf(
+                5L to listOf(FolderShortcut(5L, 0, "com.tools", "timer", "0")),
+                6L to listOf(FolderShortcut(6L, 0, "com.tools", "stopwatch", "0")),
+            ),
+        )
+        // The home-folder shortcut is rendered by the folder, not twice at top level.
+        assertEquals(
+            listOf("folder:5", "folder:6", "shortcut:com.tools|0|stopwatch"),
+            draft.entries.map { it.stableKey },
+        )
+    }
+
+    @Test
+    fun `updateDraftFolder keeps drawer folder from consuming a top-level shortcut and retains memberships`() {
+        val folder = HomeFolder(id = 7L, name = "AI", position = 0)
+        val grok = HomeShortcut(position = 1, packageName = "com.browser", shortcutId = "web-grok", label = "Grok")
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(grok),
+            folderShortcutsByFolderId = mapOf(7L to emptyList()),
+        )
+        val movedToDrawer = draft.updateDraftFolder(
+            folderId = 7L,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = listOf(FolderShortcut(7L, 0, grok.packageName, grok.shortcutId, "0")),
+        )
+        // A drawer-only folder keeps its shortcut in the folder and does not hide the Home copy.
+        assertEquals(listOf("shortcut:com.browser|0|web-grok"), movedToDrawer.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.stableKey })
+        assertEquals(listOf("web-grok"), movedToDrawer.shortcutsForFolder(7L).map { it.shortcutId })
+
+        // Removing the membership restores the Home shortcut from the draft entries.
+        val removed = movedToDrawer.updateDraftFolder(
+            folderId = 7L,
+            name = "AI",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = emptyList(),
+        )
+        assertEquals(listOf("shortcut:com.browser|0|web-grok"), removed.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.stableKey })
+        assertEquals(emptyList<String>(), removed.shortcutsForFolder(7L).map { it.shortcutId })
+    }
+
+    @Test
+    fun `ungroupDraftFolder promotes folder shortcuts back to top-level entries`() {
+        val folder = HomeFolder(id = 8L, name = "Tools", position = 0)
+        val timer = HomeShortcut(position = 0, packageName = "com.tools", shortcutId = "timer", label = "Timer")
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(timer),
+            folderShortcutsByFolderId = mapOf(8L to listOf(FolderShortcut(8L, 0, "com.tools", "timer", "0"))),
+        )
+        assertEquals(listOf("folder:8"), draft.entries.map { it.stableKey })
+        val ungrouped = draft.ungroupDraftFolder(8L)
+        assertEquals(listOf("shortcut:com.tools|0|timer"), ungrouped.entries.map { it.stableKey })
+        assertTrue(ungrouped.shortcutsForFolder(8L).isEmpty())
     }
 
     @Test
