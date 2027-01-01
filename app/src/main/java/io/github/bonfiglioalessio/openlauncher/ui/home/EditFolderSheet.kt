@@ -225,12 +225,16 @@ fun EditFolderSheet(
                                 val normalized = folderAppsList.mapIndexed { idx, app ->
                                     app.copy(position = idx)
                                 }
+                                // Reorder/drop inside the folder editor must keep shortcut members.
+                                val savedShortcuts = buildSavedShortcuts()?.mapIndexed { idx, item ->
+                                    item.copy(position = idx)
+                                }
                                 onSave(
                                     folderName,
                                     normalized,
                                     placement,
                                     customIcon,
-                                    buildSavedShortcuts(),
+                                    savedShortcuts,
                                 )
                             },
                         ) {

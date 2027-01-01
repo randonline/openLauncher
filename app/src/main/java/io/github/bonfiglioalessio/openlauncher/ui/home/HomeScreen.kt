@@ -239,6 +239,7 @@ internal fun HomeScreen(
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val resolvedFolders by viewModel.resolvedFolders.collectAsStateWithLifecycle()
     val folderAppsByFolderId by viewModel.folderAppsByFolderId.collectAsStateWithLifecycle()
+    val folderShortcuts by viewModel.folderShortcuts.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val homeShortcuts by viewModel.homeShortcuts.collectAsStateWithLifecycle()
     val folderIdsByAppKey by viewModel.folderIdsByAppKey.collectAsStateWithLifecycle()
@@ -314,6 +315,7 @@ internal fun HomeScreen(
             folders = folders.filter { it.isOnHome },
             folderAppsByFolderId = folderAppsByFolderId,
             shortcuts = homeShortcuts,
+            folderShortcutsByFolderId = folderShortcuts.groupBy { it.folderId },
         )
         val pruned = if (removedKeys.isEmpty()) {
             base

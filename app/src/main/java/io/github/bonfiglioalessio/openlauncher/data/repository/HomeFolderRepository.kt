@@ -666,6 +666,28 @@ class HomeFolderRepository @Inject constructor(
                         if (normalizedApps.isNotEmpty()) {
                             folderDao.upsertFolderApps(normalizedApps)
                         }
+                        // Null keeps memberships of drafts built without them (legacy callers).
+                        val rawFolderShortcuts = draft.folderShortcuts?.get(entry.id)
+                        if (rawFolderShortcuts != null) {
+                            val seenShortcuts = HashSet<String>(rawFolderShortcuts.size)
+                            val normalizedShortcuts = ArrayList<FolderShortcut>(rawFolderShortcuts.size)
+                            for (fs in rawFolderShortcuts.sortedBy { it.position }) {
+                                val serial = fs.userSerial
+                                if (fs.shortcutId.isBlank() || "${fs.packageName}|$serial" in privateKeys) continue
+                                if (!seenShortcuts.add(fs.shortcutKey)) continue
+                                normalizedShortcuts.add(
+                                    fs.copy(
+                                        folderId = persistedId,
+                                        position = normalizedShortcuts.size,
+                                        userHandleString = serial,
+                                    )
+                                )
+                            }
+                            folderDao.deleteAllShortcutsInFolder(persistedId)
+                            if (normalizedShortcuts.isNotEmpty()) {
+                                folderDao.upsertFolderShortcuts(normalizedShortcuts)
+                            }
+                        }
                     }
                     is HomeEditEntry.Shortcut -> {
                         val shortcut = entry.shortcut
