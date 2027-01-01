@@ -19,6 +19,8 @@ import io.github.bonfiglioalessio.openlauncher.util.BottomBarMode
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontPreset
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -307,6 +309,31 @@ class LauncherBackupTest {
         assertNull(s.swipeLeft)
         assertEquals(1, backup.home.size)
         assertNull(backup.todos)
+    }
+
+    @Test
+    fun `mediaWidgetStyle round-trips through backup codec and restore plan`() {
+        val original = LauncherBackup(
+            appVersion = null,
+            language = null,
+            settings = BackupSettingValues(
+                choices = mapOf(
+                    PrefsRepository.MEDIA_WIDGET_STYLE.name to MediaWidgetStyle.EXPANDED.id,
+                ),
+            ),
+            home = emptyList(),
+            todos = null,
+        )
+        val decoded = roundTrip(original)
+        assertEquals(
+            MediaWidgetStyle.EXPANDED.id,
+            decoded.settings.choices[PrefsRepository.MEDIA_WIDGET_STYLE.name],
+        )
+        val plan = planRestore(decoded, target(emptyList()))
+        assertEquals(
+            MediaWidgetStyle.EXPANDED.id,
+            plan.prefValues[PrefsRepository.MEDIA_WIDGET_STYLE],
+        )
     }
 
     @Test
@@ -639,4 +666,32 @@ class LauncherBackupTest {
         assertFalse(RESTORED_PREF_KEYS.contains(PrefsRepository.HIDDEN_CALENDAR_IDS))
     }
 
+
+    @Test
+    fun `header sayings round-trip through backup codec and restore plan`() {
+        val original = LauncherBackup(
+            appVersion = null,
+            language = null,
+            settings = BackupSettingValues(
+                choices = mapOf(
+                    PrefsRepository.HEADER_SAYINGS.name to "always and never\nstay curious",
+                    PrefsRepository.HEADER_SAYINGS_CYCLE.name to HeaderSayingsCycle.HOURLY.id,
+                ),
+            ),
+            home = emptyList(),
+            todos = null,
+        )
+        val decoded = roundTrip(original)
+        assertEquals(
+            "always and never\nstay curious",
+            decoded.settings.choices[PrefsRepository.HEADER_SAYINGS.name],
+        )
+        assertEquals(
+            HeaderSayingsCycle.HOURLY.id,
+            decoded.settings.choices[PrefsRepository.HEADER_SAYINGS_CYCLE.name],
+        )
+        val plan = planRestore(decoded, target(emptyList()))
+        assertEquals("always and never\nstay curious", plan.prefValues[PrefsRepository.HEADER_SAYINGS])
+        assertEquals(HeaderSayingsCycle.HOURLY.id, plan.prefValues[PrefsRepository.HEADER_SAYINGS_CYCLE])
+    }
 }

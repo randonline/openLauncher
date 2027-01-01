@@ -60,6 +60,7 @@ import io.github.bonfiglioalessio.openlauncher.util.BottomBarMode
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontPreset
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
+import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.IconPackInfo
 import io.github.bonfiglioalessio.openlauncher.util.AssistantSearchEngine
 import io.github.bonfiglioalessio.openlauncher.util.CustomWebSearchUrlError
@@ -481,6 +482,37 @@ internal fun FavoritesDisplayModePickerSheet(
                     subtitle = favoritesDisplayModeDesc(mode),
                     selected = selectedMode == mode,
                     onClick = { onSelect(mode) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MediaWidgetStylePickerSheet(
+    selectedStyle: MediaWidgetStyle,
+    onSelect: (MediaWidgetStyle) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    NiagaraBottomSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_media_widget_style),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = SheetInk,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            MediaWidgetStyle.entries.forEach { style ->
+                PickerOptionRow(
+                    title = mediaWidgetStyleLabel(style),
+                    subtitle = mediaWidgetStyleDesc(style),
+                    selected = selectedStyle == style,
+                    onClick = { onSelect(style) },
                 )
             }
         }
@@ -972,6 +1004,36 @@ internal fun SupportOpenLauncherSheet(
                 Text(
                     text = stringResource(R.string.accessibility_disclosure_decline),
                     color = SheetInk.copy(alpha = 0.75f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HeaderSayingsCyclePickerSheet(
+    selectedCycle: io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle,
+    onSelect: (io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    NiagaraBottomSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_header_sayings_cycle),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = SheetInk,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.entries.forEach { cycle ->
+                PickerOptionRow(
+                    title = headerSayingsCycleLabel(cycle),
+                    selected = selectedCycle == cycle,
+                    onClick = { onSelect(cycle) },
                 )
             }
         }

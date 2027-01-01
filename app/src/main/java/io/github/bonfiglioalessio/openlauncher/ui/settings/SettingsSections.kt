@@ -242,6 +242,9 @@ internal fun ClockSettingsContent(
     onSelectWeight: (ClockFontWeight) -> Unit,
     onSelectFormat: (ClockFormat) -> Unit,
     onClockPositionChangeFinished: (Int) -> Unit,
+    headerSayingsCount: Int,
+    onOpenHeaderSayingsDialog: () -> Unit,
+    onOpenHeaderSayingsCycleDialog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -525,6 +528,28 @@ internal fun ClockSettingsContent(
                         valueRange = MIN_CLOCK_POSITION_PERCENT.toFloat()..MAX_CLOCK_POSITION_PERCENT.toFloat(),
                         steps = 19,
                     )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                    SettingsAction(
+                        title = stringResource(R.string.settings_header_sayings),
+                        subtitle = if (headerSayingsCount == 0) {
+                            stringResource(R.string.settings_header_sayings_off)
+                        } else {
+                            pluralStringResource(
+                                R.plurals.settings_header_sayings_count,
+                                headerSayingsCount,
+                                headerSayingsCount,
+                            )
+                        },
+                        onClick = onOpenHeaderSayingsDialog,
+                    )
+                    if (headerSayingsCount > 0) {
+                        SettingsAction(
+                            title = stringResource(R.string.settings_header_sayings_cycle),
+                            subtitle = headerSayingsCycleLabel(homePrefs.resolvedHeaderSayingsCycle),
+                            onClick = onOpenHeaderSayingsCycleDialog,
+                        )
+                    }
                 }
             }
         }
@@ -549,6 +574,7 @@ internal fun HomeSettingsContent(
     onOpenEditWidgets: () -> Unit,
     onOpenEditQuickChips: () -> Unit,
     onShowMediaWidgetChange: (Boolean) -> Unit,
+    onOpenMediaWidgetStyleDialog: () -> Unit,
     onRequestCalendarAccess: () -> Unit,
     onOpenCalendarPicker: () -> Unit,
     calendarAppSubtitle: String,
@@ -668,6 +694,13 @@ internal fun HomeSettingsContent(
         checked = homePrefs.showMediaWidget,
         onCheckedChange = onShowMediaWidgetChange,
     )
+    if (homePrefs.showMediaWidget) {
+        SettingsAction(
+            title = stringResource(R.string.settings_media_widget_style),
+            subtitle = mediaWidgetStyleLabel(homePrefs.resolvedMediaWidgetStyle),
+            onClick = onOpenMediaWidgetStyleDialog,
+        )
+    }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
     SectionHeader(stringResource(R.string.settings_section_notifications))

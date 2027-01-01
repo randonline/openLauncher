@@ -39,6 +39,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.MIN_AREA_TEXT_SP
 import io.github.bonfiglioalessio.openlauncher.ui.components.AppIcon
 import io.github.bonfiglioalessio.openlauncher.ui.theme.SheetInk
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
+import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.ThemeMode
 import kotlin.math.roundToInt
 
@@ -382,6 +383,18 @@ internal fun favoritesDisplayModeDesc(mode: FavoritesDisplayMode): String = when
 }
 
 @Composable
+internal fun mediaWidgetStyleLabel(style: MediaWidgetStyle): String = when (style) {
+    MediaWidgetStyle.DEFAULT -> stringResource(R.string.settings_media_widget_style_default)
+    MediaWidgetStyle.EXPANDED -> stringResource(R.string.settings_media_widget_style_expanded)
+}
+
+@Composable
+internal fun mediaWidgetStyleDesc(style: MediaWidgetStyle): String = when (style) {
+    MediaWidgetStyle.DEFAULT -> stringResource(R.string.settings_media_widget_style_default_desc)
+    MediaWidgetStyle.EXPANDED -> stringResource(R.string.settings_media_widget_style_expanded_desc)
+}
+
+@Composable
 internal fun folderIconStyleLabel(style: FolderIconStyle): String = when (style) {
     FolderIconStyle.CARD -> stringResource(R.string.folder_icon_style_card)
     FolderIconStyle.BARE -> stringResource(R.string.folder_icon_style_bare)
@@ -522,4 +535,12 @@ internal fun formatInlineNotificationsSummary(
         if (appList) add(appListLabel)
     }
     return if (enabled.isEmpty()) offLabel else enabled.joinToString(", ")
+}
+
+@Composable
+internal fun headerSayingsCycleLabel(cycle: io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle): String = when (cycle) {
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.ON_UNLOCK -> stringResource(R.string.header_sayings_cycle_on_unlock)
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.HOURLY -> stringResource(R.string.header_sayings_cycle_hourly)
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.DAILY -> stringResource(R.string.header_sayings_cycle_daily)
+    io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle.MANUAL -> stringResource(R.string.header_sayings_cycle_manual)
 }

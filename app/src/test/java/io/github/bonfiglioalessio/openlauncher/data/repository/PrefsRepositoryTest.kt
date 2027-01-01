@@ -19,6 +19,8 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFontPreset
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.HomeSwipeAction
 import io.github.bonfiglioalessio.openlauncher.util.ThemeMode
 import io.github.bonfiglioalessio.openlauncher.util.WebSearchEngine
@@ -480,6 +482,21 @@ class PrefsRepositoryTest {
         }
 
     @Test
+    fun `mediaWidgetStyle defaults to default and round-trips expanded`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val repo = createRepo(backgroundScope)
+            assertEquals(MediaWidgetStyle.DEFAULT, repo.homePrefs.first().resolvedMediaWidgetStyle)
+            repo.setMediaWidgetStyle(MediaWidgetStyle.EXPANDED)
+            assertEquals(MediaWidgetStyle.EXPANDED, repo.homePrefs.first().resolvedMediaWidgetStyle)
+            assertEquals(MediaWidgetStyle.EXPANDED.id, repo.homePrefs.first().mediaWidgetStyle)
+            repo.setMediaWidgetStyle(MediaWidgetStyle.DEFAULT)
+            assertEquals(MediaWidgetStyle.DEFAULT.id, repo.homePrefs.first().mediaWidgetStyle)
+            assertEquals(MediaWidgetStyle.DEFAULT, MediaWidgetStyle.fromId(null))
+            assertEquals(MediaWidgetStyle.DEFAULT, MediaWidgetStyle.fromId("bogus"))
+            assertEquals(MediaWidgetStyle.EXPANDED, MediaWidgetStyle.fromId("expanded"))
+        }
+
+    @Test
     fun `folderOpenStyle round-trips and falls back to bottom_sheet for unknown values`() =
         runTest(UnconfinedTestDispatcher()) {
             val repo = createRepo(backgroundScope)
@@ -655,5 +672,19 @@ class PrefsRepositoryTest {
             assertEquals(64, repo.homePrefs.first().alphabetEdgeSizeDp)
             repo.setAlphabetEdgeSizeDp(40)
             assertEquals(40, repo.homePrefs.first().alphabetEdgeSizeDp)
+        }
+
+    @Test
+    fun `header sayings default off and round-trip text and cycle`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val repo = createRepo(backgroundScope)
+            assertEquals("", repo.homePrefs.first().headerSayings)
+            assertEquals(HeaderSayingsCycle.ON_UNLOCK, repo.homePrefs.first().resolvedHeaderSayingsCycle)
+            repo.setHeaderSayings(" always and never \n\n stay curious ")
+            assertEquals("always and never\nstay curious", repo.homePrefs.first().headerSayings)
+            repo.setHeaderSayingsCycle(HeaderSayingsCycle.DAILY)
+            assertEquals(HeaderSayingsCycle.DAILY.id, repo.homePrefs.first().headerSayingsCycle)
+            repo.setHeaderSayings("  \n ")
+            assertEquals("", repo.homePrefs.first().headerSayings)
         }
 }

@@ -94,6 +94,7 @@ import io.github.bonfiglioalessio.openlauncher.util.customAppFontVersion
 import io.github.bonfiglioalessio.openlauncher.util.importCustomAppFont
 import io.github.bonfiglioalessio.openlauncher.util.importCustomFont
 import io.github.bonfiglioalessio.openlauncher.util.openAppInfo
+import io.github.bonfiglioalessio.openlauncher.util.parseHeaderSayings
 import io.github.bonfiglioalessio.openlauncher.util.openDefaultLauncherSettings
 import io.github.bonfiglioalessio.openlauncher.util.resolveClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.resolveHomeSwipeAction
@@ -169,6 +170,9 @@ fun SettingsScreen(
     var showAssistantSearchEngineDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showFavoritesDisplayModeDialog by remember { mutableStateOf(false) }
+    var showMediaWidgetStyleDialog by remember { mutableStateOf(false) }
+    var showHeaderSayingsDialog by remember { mutableStateOf(false) }
+    var showHeaderSayingsCycleDialog by remember { mutableStateOf(false) }
     var showDrawerFoldersModeDialog by remember { mutableStateOf(false) }
     var showFolderIconStyleDialog by remember { mutableStateOf(false) }
     var showFolderOpenStyleDialog by remember { mutableStateOf(false) }
@@ -589,6 +593,9 @@ fun SettingsScreen(
                         onClockPositionChangeFinished = { percent ->
                             scope.launch { prefsRepository.setClockPositionPercent(percent) }
                         },
+                        headerSayingsCount = parseHeaderSayings(homePrefs.headerSayings).size,
+                        onOpenHeaderSayingsDialog = { showHeaderSayingsDialog = true },
+                        onOpenHeaderSayingsCycleDialog = { showHeaderSayingsCycleDialog = true },
                     )
                 } else {
                     Column(
@@ -665,6 +672,7 @@ fun SettingsScreen(
                             onShowMediaWidgetChange = { enabled ->
                                 scope.launch { prefsRepository.setShowMediaWidget(enabled) }
                             },
+                            onOpenMediaWidgetStyleDialog = { showMediaWidgetStyleDialog = true },
                             onRequestCalendarAccess = {
                                 calendarPermLauncher.launch(Manifest.permission.READ_CALENDAR)
                             },
@@ -1047,6 +1055,39 @@ fun SettingsScreen(
                 showBottomBarDialog = false
             },
             onDismiss = { showBottomBarDialog = false },
+        )
+    }
+
+    if (showHeaderSayingsDialog) {
+        HeaderSayingsDialog(
+            initialSayings = homePrefs.headerSayings,
+            onSave = { raw ->
+                scope.launch { prefsRepository.setHeaderSayings(raw) }
+                showHeaderSayingsDialog = false
+            },
+            onDismiss = { showHeaderSayingsDialog = false },
+        )
+    }
+
+    if (showHeaderSayingsCycleDialog) {
+        HeaderSayingsCyclePickerSheet(
+            selectedCycle = homePrefs.resolvedHeaderSayingsCycle,
+            onSelect = { cycle ->
+                scope.launch { prefsRepository.setHeaderSayingsCycle(cycle) }
+                showHeaderSayingsCycleDialog = false
+            },
+            onDismiss = { showHeaderSayingsCycleDialog = false },
+        )
+    }
+
+    if (showMediaWidgetStyleDialog) {
+        MediaWidgetStylePickerSheet(
+            selectedStyle = homePrefs.resolvedMediaWidgetStyle,
+            onSelect = { style ->
+                scope.launch { prefsRepository.setMediaWidgetStyle(style) }
+                showMediaWidgetStyleDialog = false
+            },
+            onDismiss = { showMediaWidgetStyleDialog = false },
         )
     }
 

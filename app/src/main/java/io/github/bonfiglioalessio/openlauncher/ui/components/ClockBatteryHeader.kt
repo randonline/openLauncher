@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -23,8 +24,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +57,9 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.localEpochDay
+import io.github.bonfiglioalessio.openlauncher.util.resolveHeaderSayingIndex
 import io.github.bonfiglioalessio.openlauncher.util.customAppFontVersion
 import io.github.bonfiglioalessio.openlauncher.util.resolveClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.resolveClockOutlineTypeface
@@ -68,12 +76,17 @@ fun ClockBatteryHeader(
     appFontPreset: String = AppFontPreset.DEFAULT.id,
     clockStyle: String = ClockStyle.OUTLINE.id,
     clockFormat: String = ClockFormat.SYSTEM.id,
+    headerSayings: List<String> = emptyList(),
+    headerSayingsCycle: String = HeaderSayingsCycle.ON_UNLOCK.id,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var batteryPercent by remember { mutableIntStateOf(readBatteryPercent(context)) }
+    var unlockAdvances by rememberSaveable { mutableIntStateOf(0) }
+    var tapAdvances by rememberSaveable { mutableIntStateOf(0) }
+    var stoppedSinceResume by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(context, lifecycleOwner) {
         val receiver = object : BroadcastReceiver() {
@@ -140,7 +153,17 @@ fun ClockBatteryHeader(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> register()
-                Lifecycle.Event.ON_STOP -> unregister()
+                Lifecycle.Event.ON_STOP -> {
+                    unregister()
+                    stoppedSinceResume = true
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    // Only a resume that follows a real stop (screen off, another app) advances the saying.
+                    if (stoppedSinceResume) {
+                        stoppedSinceResume = false
+                        unlockAdvances += 1
+                    }
+                }
                 else -> Unit
             }
         }
@@ -204,25 +227,68 @@ fun ClockBatteryHeader(
                 onClick = onClockClick,
             ),
         )
-        Text(
-            text = dateAnnotated,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = (-0.15).sp,
-                fontFeatureSettings = "tnum",
-                shadow = LocalOverlayText.current.shadow,
-            ),
-            color = LocalOverlayText.current.text,
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .clickable(
+        val dateLineStyle = MaterialTheme.typography.titleMedium.copy(
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = (-0.15).sp,
+            fontFeatureSettings = "tnum",
+            shadow = LocalOverlayText.current.shadow,
+        )
+        val sayingIndex = if (headerSayings.isEmpty()) {
+            -1
+        } else {
+            resolveHeaderSayingIndex(
+                cycle = HeaderSayingsCycle.fromId(headerSayingsCycle),
+                sayingCount = headerSayings.size,
+                nowMs = currentTimeMs,
+                localEpochDay = localEpochDay(currentTimeMs),
+                unlockAdvances = unlockAdvances,
+                tapAdvances = tapAdvances,
+            )
+        }
+        Row(
+            modifier = Modifier.padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = dateAnnotated,
+                style = dateLineStyle,
+                color = LocalOverlayText.current.text,
+                maxLines = 1,
+                modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDateClick,
                 ),
-        )
+            )
+            if (sayingIndex >= 0) {
+                val sayingAnnotated = remember(headerSayings, sayingIndex, overlayTextColor) {
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
+                            append("  ·  ")
+                        }
+                        withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                            append(headerSayings[sayingIndex])
+                        }
+                    }
+                }
+                Text(
+                    text = sayingAnnotated,
+                    style = dateLineStyle,
+                    color = LocalOverlayText.current.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { tapAdvances += 1 },
+                        ),
+                )
+            }
+        }
     }
 }
 
