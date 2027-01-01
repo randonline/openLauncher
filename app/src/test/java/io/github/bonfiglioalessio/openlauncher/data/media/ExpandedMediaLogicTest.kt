@@ -1,7 +1,9 @@
 package io.github.bonfiglioalessio.openlauncher.data.media
 
+import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -119,5 +121,53 @@ class ExpandedMediaLogicTest {
         assertEquals(emptyList<MediaCustomAction>(), selectMediaCustomActions(emptyList()))
         assertEquals(listOf(favorite, repeat), selectMediaCustomActions(listOf(favorite, repeat, shuffle), max = 2))
     }
-}
 
+    @Test
+    fun `custom actions are only read for the expanded style`() {
+        assertFalse(shouldReadCustomActions(MediaWidgetStyle.DEFAULT))
+        assertTrue(shouldReadCustomActions(MediaWidgetStyle.EXPANDED))
+    }
+
+    @Test
+    fun `artwork size and refresh follow the selected widget style`() {
+        assertEquals(COMPACT_ARTWORK_MAX_PX, artworkMaxSizeForStyle(MediaWidgetStyle.DEFAULT))
+        assertEquals(EXPANDED_ARTWORK_MAX_PX, artworkMaxSizeForStyle(MediaWidgetStyle.EXPANDED))
+        assertFalse(styleChangeNeedsRefresh(MediaWidgetStyle.DEFAULT, MediaWidgetStyle.DEFAULT))
+        assertFalse(styleChangeNeedsRefresh(MediaWidgetStyle.EXPANDED, MediaWidgetStyle.EXPANDED))
+        assertTrue(styleChangeNeedsRefresh(MediaWidgetStyle.DEFAULT, MediaWidgetStyle.EXPANDED))
+        assertTrue(styleChangeNeedsRefresh(MediaWidgetStyle.EXPANDED, MediaWidgetStyle.DEFAULT))
+    }
+
+    @Test
+    fun `custom actions cache key distinguishes package and action order`() {
+        val k1 = CustomActionsCacheKey("com.android.chrome", listOf("favorite|Favorite|1", "repeat|Repeat|2"))
+        val same = CustomActionsCacheKey("com.android.chrome", listOf("favorite|Favorite|1", "repeat|Repeat|2"))
+        val otherPkg = CustomActionsCacheKey("com.spotify.music", listOf("favorite|Favorite|1", "repeat|Repeat|2"))
+        val reordered = CustomActionsCacheKey("com.android.chrome", listOf("repeat|Repeat|2", "favorite|Favorite|1"))
+        assertEquals(k1, same)
+        assertNotEquals(k1, otherPkg)
+        assertNotEquals(k1, reordered)
+    }
+
+    @Test
+    fun `isLocalArtworkUri allows only local offline schemes`() {
+        assertTrue(isLocalArtworkUri("content://com.example.music/cover/1"))
+        assertTrue(isLocalArtworkUri("file:///storage/emulated/0/cover.jpg"))
+        assertTrue(isLocalArtworkUri("android.resource://com.example.music/drawable/cover"))
+        assertTrue(isLocalArtworkUri("CONTENT://com.example.music/cover/1"))
+        assertFalse(isLocalArtworkUri("https://i.scdn.co/image/abc"))
+        assertFalse(isLocalArtworkUri("http://example.com/cover.jpg"))
+        assertFalse(isLocalArtworkUri(""))
+        assertFalse(isLocalArtworkUri("   "))
+        assertFalse(isLocalArtworkUri(null))
+    }
+
+    @Test
+    fun `shouldReplaceArtwork only upgrades to strictly larger valid bitmaps`() {
+        assertTrue(shouldReplaceArtwork(currentWidth = 0, currentHeight = 0, candidateWidth = 300, candidateHeight = 300))
+        assertTrue(shouldReplaceArtwork(currentWidth = 200, currentHeight = 200, candidateWidth = 640, candidateHeight = 640))
+        assertFalse(shouldReplaceArtwork(currentWidth = 640, currentHeight = 640, candidateWidth = 640, candidateHeight = 640))
+        assertFalse(shouldReplaceArtwork(currentWidth = 640, currentHeight = 640, candidateWidth = 300, candidateHeight = 300))
+        assertFalse(shouldReplaceArtwork(currentWidth = 200, currentHeight = 200, candidateWidth = 0, candidateHeight = 640))
+    }
+}

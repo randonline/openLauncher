@@ -1,63 +1,10 @@
 package io.github.bonfiglioalessio.openlauncher.util
 
 import android.net.Uri
-import androidx.compose.runtime.Immutable
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
-
-enum class HorizontalSwipeDirection {
-    LEFT,
-    RIGHT,
-}
-
-@Immutable
-sealed interface HomeSwipeAction {
-    data object Default : HomeSwipeAction
-    data object None : HomeSwipeAction
-    data object AllApps : HomeSwipeAction
-    data class LaunchApp(val appKey: String) : HomeSwipeAction
-
-    fun toStorageValue(): String? = when (this) {
-        Default -> null
-        None -> NONE_ID
-        AllApps -> ALL_APPS_ID
-        is LaunchApp -> "$APP_PREFIX$appKey"
-    }
-
-    companion object {
-        private const val NONE_ID = "none"
-        private const val ALL_APPS_ID = "all_apps"
-        private const val APP_PREFIX = "app:"
-
-        fun fromStorageValue(raw: String?): HomeSwipeAction {
-            val trimmed = raw?.trim().orEmpty()
-            return when {
-                trimmed.isEmpty() -> Default
-                trimmed == NONE_ID -> None
-                trimmed == ALL_APPS_ID -> AllApps
-                trimmed.startsWith(APP_PREFIX) -> {
-                    val key = trimmed.removePrefix(APP_PREFIX).trim()
-                    if (key.isEmpty()) Default else LaunchApp(key)
-                }
-                else -> Default
-            }
-        }
-    }
-}
-
-fun resolveHomeSwipeAction(
-    direction: HorizontalSwipeDirection,
-    configured: HomeSwipeAction,
-    leftHandMode: Boolean,
-): HomeSwipeAction {
-    if (configured != HomeSwipeAction.Default) return configured
-    val isDefaultAllAppsDirection =
-        (leftHandMode && direction == HorizontalSwipeDirection.RIGHT) ||
-            (!leftHandMode && direction == HorizontalSwipeDirection.LEFT)
-    return if (isDefaultAllAppsDirection) HomeSwipeAction.AllApps else HomeSwipeAction.None
-}
 
 enum class BottomBarMode(val id: String) {
     NONE("none"),
@@ -239,7 +186,6 @@ enum class ThemeMode(val id: String) {
     }
 }
 
-/** How favorite items (apps, folders, shortcuts) are displayed on Home. */
 /** Style of the built-in media player card on Home. */
 enum class MediaWidgetStyle(val id: String) {
     DEFAULT("default"),
@@ -251,6 +197,19 @@ enum class MediaWidgetStyle(val id: String) {
     }
 }
 
+/** Height preset for the Expanded media player card on Home. */
+enum class MediaWidgetHeight(val id: String) {
+    COMPACT("compact"),
+    MEDIUM("medium"),
+    LARGE("large");
+
+    companion object {
+        fun fromId(id: String?): MediaWidgetHeight =
+            entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
+/** How apps, folders, and shortcuts are displayed across Home favorites, App drawer, and Search. */
 enum class FavoritesDisplayMode(val id: String) {
     DEFAULT("default"),
     ICONS_ONLY("icons_only"),
@@ -278,5 +237,17 @@ enum class HeaderSayingsCycle(val id: String) {
     companion object {
         fun fromId(id: String?): HeaderSayingsCycle =
             entries.firstOrNull { it.id == id } ?: ON_UNLOCK
+    }
+}
+
+/** Vertical row padding for favorite items (apps, folders, shortcuts) on Home. */
+enum class FavoritesSpacing(val id: String, val verticalPaddingDp: Int) {
+    COMPACT("compact", 6),
+    DEFAULT("default", 10),
+    RELAXED("relaxed", 16);
+
+    companion object {
+        fun fromId(id: String?): FavoritesSpacing =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
