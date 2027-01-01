@@ -135,7 +135,7 @@ fun EditFavoritesSheet(
                     initialName = "",
                     initialApps = emptyList(),
                     allApps = allApps,
-                    onSave = { name, apps, placement, customIcon ->
+                    onSave = { name, apps, placement, customIcon, _ ->
                         draft = draft.createDraftFolder(
                             name = name,
                             apps = apps,
@@ -165,7 +165,7 @@ fun EditFavoritesSheet(
                     initialPlacement = targetFolder?.resolvedPlacement ?: FolderPlacement.HOME,
                     initialCustomIcon = targetFolder?.customIcon,
                     allApps = allApps,
-                    onSave = { name, apps, placement, customIcon ->
+                    onSave = { name, apps, placement, customIcon, _ ->
                         draft = draft.updateDraftFolder(
                             folderId = mode.folderId,
                             name = name,

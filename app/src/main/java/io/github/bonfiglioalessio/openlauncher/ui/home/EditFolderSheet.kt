@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
+import io.github.bonfiglioalessio.openlauncher.data.model.applyFolderPickerSelection
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
@@ -89,7 +90,13 @@ fun EditFolderSheet(
     initialName: String,
     initialApps: List<FolderApp>,
     allApps: List<AppInfo>,
-    onSave: (name: String, apps: List<FolderApp>, placement: FolderPlacement, customIcon: String?) -> Unit,
+    onSave: (
+        name: String,
+        apps: List<FolderApp>,
+        placement: FolderPlacement,
+        customIcon: String?,
+        shortcuts: List<FolderShortcut>?,
+    ) -> Unit,
     onUngroup: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -110,7 +117,6 @@ fun EditFolderSheet(
     onFolderWidgetHeightChange: ((WidgetCarouselHeight) -> Unit)? = null,
     initialShortcuts: List<HomeEntry.Shortcut> = emptyList(),
     availableShortcuts: List<HomeEntry.Shortcut> = emptyList(),
-    onSaveShortcuts: ((List<FolderShortcut>) -> Unit)? = null,
 ) {
     var folderName by remember { mutableStateOf(initialName.take(MAX_FOLDER_NAME_LENGTH)) }
     var placement by remember { mutableStateOf(initialPlacement) }
@@ -118,6 +124,24 @@ fun EditFolderSheet(
     val folderAppsList = remember { initialApps.toMutableStateList() }
     val selectedShortcutKeys = remember {
         initialShortcuts.map { it.shortcut.shortcutKey }.toMutableStateList()
+    }
+    val buildSavedShortcuts: () -> List<FolderShortcut>? = {
+        if (isNewFolder) {
+            null
+        } else {
+            val shortcutMap = (initialShortcuts + availableShortcuts)
+                .associateBy { it.shortcut.shortcutKey }
+            selectedShortcutKeys.mapIndexedNotNull { idx, key ->
+                val sc = shortcutMap[key]?.shortcut ?: return@mapIndexedNotNull null
+                FolderShortcut(
+                    folderId = 0L,
+                    position = idx,
+                    packageName = sc.packageName,
+                    shortcutId = sc.shortcutId,
+                    userHandleString = sc.userSerial,
+                )
+            }
+        }
     }
     var showingPicker by remember { mutableStateOf(false) }
     var showingIconPicker by remember { mutableStateOf(false) }
@@ -201,22 +225,13 @@ fun EditFolderSheet(
                                 val normalized = folderAppsList.mapIndexed { idx, app ->
                                     app.copy(position = idx)
                                 }
-                                if (onSaveShortcuts != null) {
-                                    val shortcutMap = (initialShortcuts + availableShortcuts)
-                                        .associateBy { it.shortcut.shortcutKey }
-                                    val savedShortcuts = selectedShortcutKeys.mapIndexedNotNull { idx, key ->
-                                        val sc = shortcutMap[key]?.shortcut ?: return@mapIndexedNotNull null
-                                        FolderShortcut(
-                                            folderId = 0L,
-                                            position = idx,
-                                            packageName = sc.packageName,
-                                            shortcutId = sc.shortcutId,
-                                            userHandleString = sc.userSerial,
-                                        )
-                                    }
-                                    onSaveShortcuts(savedShortcuts)
-                                }
-                                onSave(folderName, normalized, placement, customIcon)
+                                onSave(
+                                    folderName,
+                                    normalized,
+                                    placement,
+                                    customIcon,
+                                    buildSavedShortcuts(),
+                                )
                             },
                         ) {
                             Text(
@@ -674,7 +689,7 @@ fun EditFolderSheet(
                     )
                 }
 
-                if (!isNewFolder && onSaveShortcuts != null && (availableShortcuts.isNotEmpty() || initialShortcuts.isNotEmpty())) {
+                if (!isNewFolder && (availableShortcuts.isNotEmpty() || initialShortcuts.isNotEmpty())) {
                     val allShortcutOptions = remember(availableShortcuts, initialShortcuts) {
                         (initialShortcuts + availableShortcuts).distinctBy { it.shortcut.shortcutKey }
                     }
@@ -693,7 +708,7 @@ fun EditFolderSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    if (selected) selectedShortcutKeys.remove(key)
+                                    if (key in selectedShortcutKeys) selectedShortcutKeys.remove(key)
                                     else selectedShortcutKeys.add(key)
                                 }
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -810,14 +825,14 @@ fun EditFolderSheet(
                     )
                     TextButton(
                         onClick = {
-                            val kept = folderAppsList.filter { item ->
-                                item.appKey !in selectableByKey || item.appKey in selectedKeys
-                            }
-                            val keptKeys = kept.mapTo(HashSet()) { it.appKey }
-                            val added = selectableApps
-                                .asSequence()
-                                .filter { it.appKey in selectedKeys && it.appKey !in keptKeys }
-                                .map { app ->
+                            val updated = applyFolderPickerSelection(
+                                current = folderAppsList,
+                                selectedAppKeys = selectedKeys,
+                                selectedShortcutKeys = emptySet(),
+                                appKeyOf = { item -> item.appKey },
+                                shortcutKeyOf = { null },
+                                app = { key ->
+                                    val app = selectableByKey[key] ?: return@applyFolderPickerSelection null
                                     FolderApp(
                                         folderId = 0L,
                                         position = 0,
@@ -826,11 +841,25 @@ fun EditFolderSheet(
                                         displayName = app.appLabel,
                                         userHandleString = app.userSerialNumber.toString(),
                                     )
-                                }
-                                .toList()
+                                },
+                                shortcut = { null },
+                                appOrder = selectableApps.map { it.appKey },
+                                shortcutOrder = emptyList(),
+                                keepMissingApps = { item -> item.appKey !in selectableByKey },
+                            ).mapIndexed { idx, app -> app.copy(position = idx) }
                             folderAppsList.clear()
-                            folderAppsList.addAll((kept + added).mapIndexed { idx, app -> app.copy(position = idx) })
-                            showingPicker = false
+                            folderAppsList.addAll(updated)
+                            if (isNewFolder) {
+                                showingPicker = false
+                            } else {
+                                onSave(
+                                    folderName,
+                                    updated,
+                                    placement,
+                                    customIcon,
+                                    buildSavedShortcuts(),
+                                )
+                            }
                         },
                     ) {
                         Text(
@@ -910,7 +939,7 @@ fun EditFolderSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    selectedKeys = if (checked) {
+                                    selectedKeys = if (app.appKey in selectedKeys) {
                                         selectedKeys - app.appKey
                                     } else {
                                         selectedKeys + app.appKey
