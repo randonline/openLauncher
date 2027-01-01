@@ -1,60 +1,10 @@
 package io.github.bonfiglioalessio.openlauncher.util
 
 import android.net.Uri
-import androidx.compose.runtime.Immutable
 import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
-
-enum class HorizontalSwipeDirection {
-    LEFT,
-    RIGHT,
-}
-
-@Immutable
-sealed interface HomeSwipeAction {
-    data object Default : HomeSwipeAction
-    data object None : HomeSwipeAction
-    data object AllApps : HomeSwipeAction
-    data class LaunchApp(val appKey: String) : HomeSwipeAction
-
-    fun toStorageValue(): String? = when (this) {
-        Default -> null
-        None -> NONE_ID
-        AllApps -> ALL_APPS_ID
-        is LaunchApp -> "$APP_PREFIX$appKey"
-    }
-
-    companion object {
-        private const val NONE_ID = "none"
-        private const val ALL_APPS_ID = "all_apps"
-        private const val APP_PREFIX = "app:"
-
-        fun fromStorageValue(raw: String?): HomeSwipeAction {
-            val trimmed = raw?.trim().orEmpty()
-            return when {
-                trimmed.isEmpty() -> Default
-                trimmed == NONE_ID -> None
-                trimmed == ALL_APPS_ID -> AllApps
-                trimmed.startsWith(APP_PREFIX) -> {
-                    val key = trimmed.removePrefix(APP_PREFIX).trim()
-                    if (key.isEmpty()) Default else LaunchApp(key)
-                }
-                else -> Default
-            }
-        }
-    }
-}
-
-fun resolveHomeSwipeAction(
-    direction: HorizontalSwipeDirection,
-    configured: HomeSwipeAction,
-    leftHandMode: Boolean,
-): HomeSwipeAction {
-    if (configured != HomeSwipeAction.Default) return configured
-    val isDefaultAllAppsDirection =
-        (leftHandMode && direction == HorizontalSwipeDirection.RIGHT) ||
-            (!leftHandMode && direction == HorizontalSwipeDirection.LEFT)
-    return if (isDefaultAllAppsDirection) HomeSwipeAction.AllApps else HomeSwipeAction.None
-}
+import java.net.URI
+import java.net.URISyntaxException
+import java.util.Locale
 
 enum class BottomBarMode(val id: String) {
     NONE("none"),
@@ -67,6 +17,59 @@ enum class BottomBarMode(val id: String) {
     }
 }
 
+const val WEB_SEARCH_QUERY_PLACEHOLDER = "%s"
+
+enum class CustomWebSearchUrlError {
+    BLANK,
+    INVALID_SCHEME,
+    MISSING_PLACEHOLDER,
+    MULTIPLE_PLACEHOLDERS,
+    MALFORMED,
+}
+
+/**
+ * Validates a user-supplied search URL template. It must be an http(s) URL with exactly one
+ * [WEB_SEARCH_QUERY_PLACEHOLDER] where the encoded query is inserted.
+ */
+fun validateCustomWebSearchUrl(raw: String?): CustomWebSearchUrlError? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return CustomWebSearchUrlError.BLANK
+    if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return CustomWebSearchUrlError.MALFORMED
+    val firstPlaceholder = trimmed.indexOf(WEB_SEARCH_QUERY_PLACEHOLDER)
+    if (firstPlaceholder < 0) return CustomWebSearchUrlError.MISSING_PLACEHOLDER
+    if (trimmed.indexOf(WEB_SEARCH_QUERY_PLACEHOLDER, firstPlaceholder + WEB_SEARCH_QUERY_PLACEHOLDER.length) >= 0) {
+        return CustomWebSearchUrlError.MULTIPLE_PLACEHOLDERS
+    }
+    val sample = trimmed.replace(WEB_SEARCH_QUERY_PLACEHOLDER, "test")
+    val uri = try {
+        URI(sample)
+    } catch (_: URISyntaxException) {
+        return CustomWebSearchUrlError.MALFORMED
+    }
+    val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return CustomWebSearchUrlError.MALFORMED
+    if (scheme != "http" && scheme != "https") return CustomWebSearchUrlError.INVALID_SCHEME
+    if (uri.host.isNullOrBlank()) return CustomWebSearchUrlError.MALFORMED
+    return null
+}
+
+/** Returns the trimmed template when valid, otherwise null. */
+fun normalizeCustomWebSearchUrl(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    return trimmed.takeIf { validateCustomWebSearchUrl(it) == null }
+}
+
+private fun customSearchHomeUrl(template: String): String {
+    val sample = template.replace(WEB_SEARCH_QUERY_PLACEHOLDER, "test")
+    val uri = try {
+        URI(sample)
+    } catch (_: URISyntaxException) {
+        return WebSearchEngine.DUCKDUCKGO.homeUrl
+    }
+    val scheme = uri.scheme ?: return WebSearchEngine.DUCKDUCKGO.homeUrl
+    val authority = uri.rawAuthority ?: return WebSearchEngine.DUCKDUCKGO.homeUrl
+    return "$scheme://$authority/"
+}
+
 enum class WebSearchEngine(
     val id: String,
     val label: String,
@@ -77,10 +80,27 @@ enum class WebSearchEngine(
     GOOGLE("google", "Google", "https://www.google.com/search?q=%s", "https://www.google.com/"),
     STARTPAGE("startpage", "Startpage", "https://www.startpage.com/sp/search?query=%s", "https://www.startpage.com/"),
     BRAVE("brave", "Brave Search", "https://search.brave.com/search?q=%s", "https://search.brave.com/"),
-    KAGI("kagi", "Kagi", "https://kagi.com/search?q=%s", "https://kagi.com/");
+    KAGI("kagi", "Kagi", "https://kagi.com/search?q=%s", "https://kagi.com/"),
+    CUSTOM("custom", "Custom", "", "");
 
-    fun buildSearchUrl(query: String): String =
-        searchUrlTemplate.format(Uri.encode(query.trim()))
+    fun resolveSearchUrlTemplate(customTemplate: String? = null): String =
+        if (this == CUSTOM) {
+            normalizeCustomWebSearchUrl(customTemplate) ?: DUCKDUCKGO.searchUrlTemplate
+        } else {
+            searchUrlTemplate
+        }
+
+    fun buildSearchUrl(query: String, customTemplate: String? = null): String =
+        resolveSearchUrlTemplate(customTemplate)
+            .replace(WEB_SEARCH_QUERY_PLACEHOLDER, Uri.encode(query.trim()))
+
+    fun buildHomeUrl(customTemplate: String? = null): String =
+        if (this == CUSTOM) {
+            normalizeCustomWebSearchUrl(customTemplate)?.let(::customSearchHomeUrl)
+                ?: DUCKDUCKGO.homeUrl
+        } else {
+            homeUrl
+        }
 
     companion object {
         fun fromId(id: String?): WebSearchEngine =
@@ -166,7 +186,30 @@ enum class ThemeMode(val id: String) {
     }
 }
 
-/** How favorite items (apps, folders, shortcuts) are displayed on Home. */
+/** Style of the built-in media player card on Home. */
+enum class MediaWidgetStyle(val id: String) {
+    DEFAULT("default"),
+    EXPANDED("expanded");
+
+    companion object {
+        fun fromId(id: String?): MediaWidgetStyle =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/** Height preset for the Expanded media player card on Home. */
+enum class MediaWidgetHeight(val id: String) {
+    COMPACT("compact"),
+    MEDIUM("medium"),
+    LARGE("large");
+
+    companion object {
+        fun fromId(id: String?): MediaWidgetHeight =
+            entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
+/** How apps, folders, and shortcuts are displayed across Home favorites, App drawer, and Search. */
 enum class FavoritesDisplayMode(val id: String) {
     DEFAULT("default"),
     ICONS_ONLY("icons_only"),
@@ -177,6 +220,34 @@ enum class FavoritesDisplayMode(val id: String) {
 
     companion object {
         fun fromId(id: String?): FavoritesDisplayMode =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/** When the Home header moves on to the next saying. */
+enum class HeaderSayingsCycle(val id: String) {
+    /** Next saying each time Home comes back after the screen went off or another app was in front. */
+    ON_UNLOCK("on_unlock"),
+    HOURLY("hourly"),
+    DAILY("daily"),
+
+    /** Stays on the current saying until it is tapped. */
+    MANUAL("manual");
+
+    companion object {
+        fun fromId(id: String?): HeaderSayingsCycle =
+            entries.firstOrNull { it.id == id } ?: ON_UNLOCK
+    }
+}
+
+/** Vertical row padding for favorite items (apps, folders, shortcuts) on Home. */
+enum class FavoritesSpacing(val id: String, val verticalPaddingDp: Int) {
+    COMPACT("compact", 6),
+    DEFAULT("default", 10),
+    RELAXED("relaxed", 16);
+
+    companion object {
+        fun fromId(id: String?): FavoritesSpacing =
             entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
