@@ -9,6 +9,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.AppInfo
 import io.github.bonfiglioalessio.openlauncher.data.model.FavoriteApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderApp
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
+import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
@@ -454,4 +455,33 @@ class HomeFolderRepositoryTest {
         assertTrue(favoriteDao.getAllFavoritesOnce().isEmpty())
     }
 
+    @Test
+    fun `updateFolder saves apps and shortcut membership atomically`() = runTest {
+        val chat = app("Chat", "com.chat")
+        val web = shortcut("com.browser", "web-grok")
+        assertTrue(repo.addHomeShortcut(web))
+        val folderId = repo.createFolder("AI", emptyList(), "Folder")
+
+        repo.updateFolder(
+            folderId = folderId,
+            name = "AI",
+            apps = listOf(
+                FolderApp(folderId, 0, chat.packageName, chat.activityClassName, chat.appLabel, "0"),
+            ),
+            fallbackName = "Folder",
+            shortcuts = listOf(
+                FolderShortcut(folderId, 0, web.packageName, web.shortcutId, web.userSerial),
+            ),
+        )
+
+        assertEquals("AI", folderDao.getFolderById(folderId)?.name)
+        assertEquals(listOf("com.chat|0"), folderDao.getAppsForFolder(folderId).map { it.appKey })
+        assertEquals(
+            listOf("web-grok"),
+            folderDao.getShortcutsForFolder(folderId).map { it.shortcutId },
+        )
+        val stored = db.homeShortcutDao().getAllOnce().single()
+        assertEquals("web-grok", stored.shortcutId)
+        assertFalse(stored.isOnHome)
+    }
 }
