@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,6 +107,9 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFontWeight
 import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.localEpochDay
+import io.github.bonfiglioalessio.openlauncher.util.resolveHeaderSayingIndex
 import io.github.bonfiglioalessio.openlauncher.util.customAppFontVersion
 import io.github.bonfiglioalessio.openlauncher.util.formatNextAlarmTime
 import io.github.bonfiglioalessio.openlauncher.util.readNextAlarmTriggerTimeMs
@@ -130,6 +134,8 @@ fun ClockBatteryHeader(
     clockFormat: String = ClockFormat.SYSTEM.id,
     showDate: Boolean = true,
     showNextAlarm: Boolean = true,
+    headerSayings: List<String> = emptyList(),
+    headerSayingsCycle: String = HeaderSayingsCycle.ON_UNLOCK.id,
     weather: WeatherSnapshot? = null,
     weatherTempUnit: WeatherTempUnit = WeatherTempUnit.AUTO,
     onWeatherClick: (() -> Unit)? = null,
@@ -147,6 +153,9 @@ fun ClockBatteryHeader(
     var nextAlarmTriggerMs by remember {
         mutableStateOf(if (showNextAlarm) readNextAlarmTriggerTimeMs(context) else null)
     }
+    var unlockAdvances by rememberSaveable { mutableIntStateOf(0) }
+    var tapAdvances by rememberSaveable { mutableIntStateOf(0) }
+    var stoppedSinceResume by rememberSaveable { mutableStateOf(false) }
     val currentShowNextAlarm by rememberUpdatedState(showNextAlarm)
     val resolvedMetric = remember(enabledSystemMetrics, activeSystemMetric) {
         SystemInfoMetric.resolveActive(activeSystemMetric?.id, enabledSystemMetrics)
@@ -241,7 +250,17 @@ fun ClockBatteryHeader(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> register()
-                Lifecycle.Event.ON_STOP -> unregister()
+                Lifecycle.Event.ON_STOP -> {
+                    unregister()
+                    stoppedSinceResume = true
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    // Only a resume that follows a real stop (screen off, another app) advances the saying.
+                    if (stoppedSinceResume) {
+                        stoppedSinceResume = false
+                        unlockAdvances += 1
+                    }
+                }
                 else -> Unit
             }
         }
@@ -397,6 +416,45 @@ fun ClockBatteryHeader(
                                 onClick = onDateClick,
                             )
                             .padding(top = 4.dp, bottom = 4.dp, end = 4.dp),
+                    )
+                }
+                val sayingIndex = if (headerSayings.isEmpty()) {
+                    -1
+                } else {
+                    resolveHeaderSayingIndex(
+                        cycle = HeaderSayingsCycle.fromId(headerSayingsCycle),
+                        sayingCount = headerSayings.size,
+                        nowMs = currentTimeMs,
+                        localEpochDay = localEpochDay(currentTimeMs),
+                        unlockAdvances = unlockAdvances,
+                        tapAdvances = tapAdvances,
+                    )
+                }
+                if (sayingIndex >= 0) {
+                    val sayingAnnotated = remember(headerSayings, sayingIndex, overlayTextColor) {
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
+                                append("  ·  ")
+                            }
+                            withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                                append(headerSayings[sayingIndex])
+                            }
+                        }
+                    }
+                    Text(
+                        text = sayingAnnotated,
+                        style = subtitleStyle,
+                        color = overlayTextColor.copy(alpha = 0.94f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { tapAdvances += 1 },
+                            ),
                     )
                 }
                 if (visibleMetric != null) {

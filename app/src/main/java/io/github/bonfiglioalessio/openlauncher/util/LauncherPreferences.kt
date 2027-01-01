@@ -162,3 +162,19 @@ enum class FavoritesSpacing(val id: String, val verticalPaddingDp: Int) {
             entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
+
+/** When the Home header moves on to the next saying. */
+enum class HeaderSayingsCycle(val id: String) {
+    /** Next saying each time Home comes back after the screen went off or another app was in front. */
+    ON_UNLOCK("on_unlock"),
+    HOURLY("hourly"),
+    DAILY("daily"),
+
+    /** Stays on the current saying until it is tapped. */
+    MANUAL("manual");
+
+    companion object {
+        fun fromId(id: String?): HeaderSayingsCycle =
+            entries.firstOrNull { it.id == id } ?: ON_UNLOCK
+    }
+}

@@ -40,6 +40,8 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesDisplayMode
 import io.github.bonfiglioalessio.openlauncher.util.FavoritesSpacing
 import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetHeight
+import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.normalizeHeaderSayings
 import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
 import io.github.bonfiglioalessio.openlauncher.util.MAX_CLOCK_POSITION_PERCENT
 import io.github.bonfiglioalessio.openlauncher.util.MIN_CLOCK_POSITION_PERCENT
@@ -81,6 +83,10 @@ sealed class BackupSetting(val name: String) {
             },
             Choice(PrefsRepository.MEDIA_WIDGET_HEIGHT) { id ->
                 MediaWidgetHeight.entries.idOrNull(id) { it.id }
+            },
+            Choice(PrefsRepository.HEADER_SAYINGS) { raw -> normalizeHeaderSayings(raw) },
+            Choice(PrefsRepository.HEADER_SAYINGS_CYCLE) { id ->
+                HeaderSayingsCycle.entries.idOrNull(id) { it.id }
             },
             Flag(PrefsRepository.SHOW_NOTIFICATION_PREVIEWS),
             Flag(PrefsRepository.INLINE_NOTIFICATIONS_FAVORITES),

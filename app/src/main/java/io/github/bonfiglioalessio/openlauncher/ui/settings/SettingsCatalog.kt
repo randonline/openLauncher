@@ -354,6 +354,14 @@ internal enum class Setting(
         prefKeys = listOf(PrefsRepository.HEADER_SYSTEM_METRICS),
         keywordsRes = R.string.settings_keywords_system_info,
     ),
+    HEADER_SAYINGS(
+        SettingsSection.COMPLICATIONS,
+        R.string.settings_header_sayings,
+        R.string.settings_header_sayings_desc,
+        parent = SHOW_CLOCK,
+        prefKeys = listOf(PrefsRepository.HEADER_SAYINGS, PrefsRepository.HEADER_SAYINGS_CYCLE),
+        keywordsRes = R.string.settings_keywords_header_sayings,
+    ),
     SHOW_NEXT_ALARM(
         SettingsSection.COMPLICATIONS,
         R.string.settings_clock_show_next_alarm,

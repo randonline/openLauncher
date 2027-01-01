@@ -187,6 +187,7 @@ import io.github.bonfiglioalessio.openlauncher.util.DEFAULT_CLOCK_POSITION_PERCE
 import io.github.bonfiglioalessio.openlauncher.util.HomeBoundarySwipeController
 import io.github.bonfiglioalessio.openlauncher.util.IconPackManager
 import io.github.bonfiglioalessio.openlauncher.util.MediaWidgetStyle
+import io.github.bonfiglioalessio.openlauncher.util.parseHeaderSayings
 import io.github.bonfiglioalessio.openlauncher.util.LocalIconTransitionHost
 import io.github.bonfiglioalessio.openlauncher.util.LocalIsHomeSurface
 import io.github.bonfiglioalessio.openlauncher.util.MAX_CLOCK_POSITION_PERCENT
@@ -1508,6 +1509,9 @@ internal fun HomeScreen(
             ) {
                 if (homePrefs.showClock) {
                     item(key = "home_clock_header") {
+                        val headerSayings = remember(homePrefs.headerSayings) {
+                            parseHeaderSayings(homePrefs.headerSayings)
+                        }
                         ClockBatteryHeader(
                             onClockClick = {
                                 context.openClockApp()
@@ -1524,6 +1528,8 @@ internal fun HomeScreen(
                             clockFormat = homePrefs.clockFormat,
                             showDate = homePrefs.showDate,
                             showNextAlarm = homePrefs.showNextAlarm,
+                            headerSayings = headerSayings,
+                            headerSayingsCycle = homePrefs.headerSayingsCycle,
                             weather = if (homePrefs.showWeather) weatherSnapshot else null,
                             weatherTempUnit = homePrefs.resolvedWeatherTempUnit,
                             onWeatherClick = openWeatherAppWithPref,

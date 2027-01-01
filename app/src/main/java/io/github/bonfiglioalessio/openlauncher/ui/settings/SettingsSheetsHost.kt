@@ -342,6 +342,24 @@ internal fun SettingsSheetsHost(ui: SettingsUi) {
             onDismiss = ui::closeSheet,
         )
 
+        SettingsSheet.HeaderSayings -> HeaderSayingsDialog(
+            initialSayings = prefs.headerSayings,
+            onSave = { raw ->
+                ui.save { setHeaderSayings(raw) }
+                ui.closeSheet()
+            },
+            onDismiss = ui::closeSheet,
+        )
+
+        SettingsSheet.HeaderSayingsCycle -> HeaderSayingsCyclePickerSheet(
+            selectedCycle = prefs.resolvedHeaderSayingsCycle,
+            onSelect = { cycle ->
+                ui.save { setHeaderSayingsCycle(cycle) }
+                ui.closeSheet()
+            },
+            onDismiss = ui::closeSheet,
+        )
+
         SettingsSheet.DrawerFoldersMode -> DrawerFoldersModePickerSheet(
             selectedMode = prefs.resolvedDrawerFoldersMode,
             onSelect = { mode ->
