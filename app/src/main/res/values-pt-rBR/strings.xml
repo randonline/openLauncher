@@ -182,6 +182,14 @@
     <string name="bottom_bar_gemini">Perguntar ao Gemini</string>
     <string name="bottom_bar_gemini_desc">Abre o Gemini por texto, voz ou Live</string>
     <string name="settings_web_search_engine">Mecanismo de busca na web</string>
+    <string name="settings_custom_search_engine">Mecanismo de busca personalizado</string>
+    <string name="settings_custom_search_engine_desc" formatted="false">Insira uma URL em que %s seja substituído pela consulta de busca codificada.</string>
+    <string name="settings_custom_search_engine_not_set">Nenhuma URL configurada</string>
+    <string name="settings_custom_search_url_label">Modelo de URL de busca</string>
+    <string name="settings_custom_search_engine_hint" formatted="false">Use %s para a consulta, por exemplo https://search.example.com/search?q=%s.</string>
+    <string name="settings_custom_search_url_required">Insira uma URL de busca.</string>
+    <string name="settings_custom_search_url_placeholder" formatted="false">A URL deve conter exatamente um marcador %s.</string>
+    <string name="settings_custom_search_url_invalid">Insira uma URL http:// ou https:// válida.</string>
     <string name="settings_enable_notif_access">Ativar acesso a notificações</string>
     <string name="settings_icon_pack">Pacote de ícones</string>
     <string name="icon_pack_system_default">Padrão do sistema</string>

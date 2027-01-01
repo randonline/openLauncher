@@ -805,6 +805,7 @@ internal fun HomeSearchLayer(
     hiddenAppKeys: Set<String>,
     webSearchEnabled: Boolean,
     webSearchEngine: WebSearchEngine,
+    webSearchCustomUrl: String?,
     assistantSearchEnabled: Boolean,
     assistantSearchEngine: AssistantSearchEngine,
     onLaunchApp: (AppInfo) -> Unit,
@@ -858,7 +859,7 @@ internal fun HomeSearchLayer(
         webSearchEnabled = webSearchEnabled,
         webSearchEngineLabel = webSearchEngine.label,
         onWebSearch = { q ->
-            context.openSearch(q, webSearchEngine)
+            context.openSearch(q, webSearchEngine, webSearchCustomUrl)
             viewModel.closeSearch()
         },
         onWebSearchLongClick = { onOpenSheet(SettingsSheet.SearchEngine) },

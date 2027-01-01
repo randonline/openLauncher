@@ -6,6 +6,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.bonfiglioalessio.openlauncher.R
 import io.github.bonfiglioalessio.openlauncher.data.model.QuickButtonAction
+import io.github.bonfiglioalessio.openlauncher.util.WebSearchEngine
 
 @Composable
 internal fun SearchPage(ui: SettingsUi) {
@@ -28,7 +29,11 @@ private fun SearchWebRows(ui: SettingsUi) {
     if (prefs.searchWeb || QuickButtonAction.WebSearch in prefs.gestureActions) {
         SettingsAction(
             setting = Setting.WEB_SEARCH_ENGINE,
-            subtitle = ui.webSearchEngine.label,
+            subtitle = if (ui.webSearchEngine == WebSearchEngine.CUSTOM) {
+                ui.customWebSearchUrl ?: ui.webSearchEngine.label
+            } else {
+                ui.webSearchEngine.label
+            },
             onClick = { ui.open(SettingsSheet.SearchEngine) },
         )
     }
