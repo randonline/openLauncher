@@ -93,6 +93,8 @@ class LauncherBackupTest {
             PrefsRepository.QUICK_CHIPS_RAW to "action:all_apps\napp:com.mail.app|10",
             PrefsRepository.SWIPE_RIGHT_ACTION to "app:com.mail.app|0",
             PrefsRepository.MUTED_HUB_PACKAGES to setOf("com.chat.app"),
+            PrefsRepository.WEB_SEARCH_ENGINE to "custom",
+            PrefsRepository.CUSTOM_WEB_SEARCH_URL to "http://192.168.50.176:4444/search?q=%s",
         )
         val settings = exportSettings(prefs, oldPhone)
         val home = exportHome(
@@ -148,6 +150,11 @@ class LauncherBackupTest {
         assertEquals("action:all_apps\napp:com.mail.app|13", plan.prefValues[PrefsRepository.QUICK_CHIPS_RAW])
         assertEquals("app:com.mail.app|0", plan.prefValues[PrefsRepository.SWIPE_RIGHT_ACTION])
         assertEquals(setOf("com.chat.app"), plan.prefValues[PrefsRepository.MUTED_HUB_PACKAGES])
+        assertEquals("custom", plan.prefValues[PrefsRepository.WEB_SEARCH_ENGINE])
+        assertEquals(
+            "http://192.168.50.176:4444/search?q=%s",
+            plan.prefValues[PrefsRepository.CUSTOM_WEB_SEARCH_URL],
+        )
         assertEquals("it", plan.language)
 
         assertEquals(listOf("com.mail.app|0"), plan.favorites.map { "${it.packageName}|${it.userHandleString}" })

@@ -780,7 +780,11 @@ internal fun NavigationAndSearchSettingsContent(
     if (showSearchEngineSetting) {
         SettingsAction(
             title = stringResource(R.string.settings_web_search_engine),
-            subtitle = selectedWebSearchEngine.label,
+            subtitle = if (selectedWebSearchEngine == WebSearchEngine.CUSTOM) {
+                homePrefs.customWebSearchUrl ?: selectedWebSearchEngine.label
+            } else {
+                selectedWebSearchEngine.label
+            },
             onClick = onOpenSearchEngineDialog,
         )
     }

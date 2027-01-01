@@ -1108,8 +1108,13 @@ fun SettingsScreen(
     if (showSearchEngineDialog) {
         SearchEnginePickerSheet(
             selectedEngine = selectedWebSearchEngine,
+            customUrlTemplate = homePrefs.customWebSearchUrl,
             onSelect = { engine ->
                 scope.launch { prefsRepository.setWebSearchEngine(engine.id) }
+                showSearchEngineDialog = false
+            },
+            onSaveCustomUrl = { urlTemplate ->
+                scope.launch { prefsRepository.setCustomWebSearchEngine(urlTemplate) }
                 showSearchEngineDialog = false
             },
             onDismiss = { showSearchEngineDialog = false },

@@ -1152,6 +1152,12 @@ class HomeViewModel internal constructor(
         }
     }
 
+    fun setCustomWebSearchEngine(urlTemplate: String) {
+        viewModelScope.launch(ioDispatcher) {
+            prefsRepository.setCustomWebSearchEngine(urlTemplate)
+        }
+    }
+
     fun setAssistantSearchEngine(engineId: String) {
         viewModelScope.launch(ioDispatcher) {
             prefsRepository.setAssistantSearchEngine(engineId)

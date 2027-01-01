@@ -147,6 +147,14 @@
     <string name="bottom_bar_gemini">Chiedi a Gemini</string>
     <string name="bottom_bar_gemini_desc">Apre Gemini testo, voce o Live</string>
     <string name="settings_web_search_engine">Motore di ricerca web</string>
+    <string name="settings_custom_search_engine">Motore di ricerca personalizzato</string>
+    <string name="settings_custom_search_engine_desc" formatted="false">Inserisci un URL in cui %s viene sostituito dalla query di ricerca codificata.</string>
+    <string name="settings_custom_search_engine_not_set">Nessun URL configurato</string>
+    <string name="settings_custom_search_url_label">Modello URL di ricerca</string>
+    <string name="settings_custom_search_engine_hint" formatted="false">Usa %s per la query. Un server degoog self-hosted usa /search?q=%s, ad esempio http://&lt;host-degoog&gt;:4444/search?q=%s.</string>
+    <string name="settings_custom_search_url_required">Inserisci un URL di ricerca.</string>
+    <string name="settings_custom_search_url_placeholder" formatted="false">L\'URL deve contenere esattamente un segnaposto %s.</string>
+    <string name="settings_custom_search_url_invalid">Inserisci un URL http:// o https:// valido.</string>
     <string name="settings_enable_notif_access">Abilita accesso notifiche</string>
     <string name="settings_icon_pack">Pacchetto icone</string>
     <string name="icon_pack_system_default">Predefinito di sistema</string>

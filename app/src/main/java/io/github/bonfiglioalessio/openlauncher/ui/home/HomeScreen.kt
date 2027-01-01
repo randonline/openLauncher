@@ -989,6 +989,7 @@ fun HomeScreen(
     val dimAlpha = (homePrefs.wallpaperDimPercent.coerceIn(0, 70)) / 100f
     val bottomBarMode = BottomBarMode.fromId(homePrefs.bottomBarMode)
     val webSearchEngine = WebSearchEngine.fromId(homePrefs.webSearchEngine)
+    val webSearchCustomUrl = homePrefs.customWebSearchUrl
     val assistantSearchEngine = remember(homePrefs.assistantSearchEngine) {
         AssistantSearchEngine.fromId(homePrefs.assistantSearchEngine)
     }
@@ -1541,7 +1542,7 @@ fun HomeScreen(
                             when (action) {
                                 QuickButtonAction.None -> Unit
                                 QuickButtonAction.Search -> viewModel.openSearch()
-                                QuickButtonAction.WebSearch -> context.openQuickWebSearch(webSearchEngine)
+                                QuickButtonAction.WebSearch -> context.openQuickWebSearch(webSearchEngine, webSearchCustomUrl)
                                 QuickButtonAction.Assistant -> openAssistantText()
                                 QuickButtonAction.LockScreen -> {
                                     if (!ScreenLockAccessibilityService.lockScreen()) {
@@ -1901,6 +1902,7 @@ fun HomeScreen(
                         hiddenAppKeys = hiddenAppKeys,
                         webSearchEnabled = homePrefs.searchWeb,
                         webSearchEngine = webSearchEngine,
+                        webSearchCustomUrl = webSearchCustomUrl,
                         assistantSearchEnabled = homePrefs.searchAssistant,
                         assistantSearchEngine = assistantSearchEngine,
                         onLaunchApp = { launchApp(it, true) },

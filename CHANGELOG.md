@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **Custom Web Search Engine**: Added a **Custom** web search engine option under Settings -> Navigation & Search and the Home search engine picker. Enter any `http://` or `https://` search URL template with `%s` as the query placeholder (for example `http://<your-degoog-host>:4444/search?q=%s` for a self-hosted degoog instance); queries are URL-encoded, invalid or blank templates are rejected with validation and fall back to DuckDuckGo, and the setting is included in backups.
 - **French Localization**: Added a complete French (`values-fr`) translation and registered `fr` in `localeFilters`.
 - **Dual-Edge Alphabet Customization**: Added a **Single-side alphabet only** toggle (keeps the visible rail on your preferred side while scrubbing from either edge) and an **Edge swipe size** slider (16-64 dp) under Settings -> Navigation & Search (#76).
 - **Disable Web Search** (#70): Added a **Web search** toggle under `Settings -> Navigation & Search -> Search` (included in backups) to hide the web search action and disable the keyboard Search fallback to the browser. The web search engine picker stays visible while web search is on or assigned to the Quick button, and the Home search bar placeholder updates accordingly.

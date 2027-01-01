@@ -593,8 +593,13 @@ internal fun BoxScope.HomeModalsHost(
     if (modals.showEditWebSearchEngine) {
         SearchEnginePickerSheet(
             selectedEngine = WebSearchEngine.fromId(homePrefs.webSearchEngine),
+            customUrlTemplate = homePrefs.customWebSearchUrl,
             onSelect = { engine ->
                 viewModel.setWebSearchEngine(engine.id)
+                modals.showEditWebSearchEngine = false
+            },
+            onSaveCustomUrl = { urlTemplate ->
+                viewModel.setCustomWebSearchEngine(urlTemplate)
                 modals.showEditWebSearchEngine = false
             },
             onDismiss = { modals.showEditWebSearchEngine = false },
@@ -649,6 +654,7 @@ internal fun HomeSearchLayer(
     hiddenAppKeys: Set<String>,
     webSearchEnabled: Boolean,
     webSearchEngine: WebSearchEngine,
+    webSearchCustomUrl: String?,
     assistantSearchEnabled: Boolean,
     assistantSearchEngine: AssistantSearchEngine,
     onLaunchApp: (AppInfo) -> Unit,
@@ -693,7 +699,7 @@ internal fun HomeSearchLayer(
         webSearchEnabled = webSearchEnabled,
         webSearchEngineLabel = webSearchEngine.label,
         onWebSearch = { q ->
-            context.openSearch(q, webSearchEngine)
+            context.openSearch(q, webSearchEngine, webSearchCustomUrl)
             viewModel.closeSearch()
         },
         onWebSearchLongClick = { showWebSearchEnginePicker = true },
@@ -722,8 +728,13 @@ internal fun HomeSearchLayer(
     if (showWebSearchEnginePicker) {
         SearchEnginePickerSheet(
             selectedEngine = webSearchEngine,
+            customUrlTemplate = webSearchCustomUrl,
             onSelect = { engine ->
                 viewModel.setWebSearchEngine(engine.id)
+                showWebSearchEnginePicker = false
+            },
+            onSaveCustomUrl = { urlTemplate ->
+                viewModel.setCustomWebSearchEngine(urlTemplate)
                 showWebSearchEnginePicker = false
             },
             onDismiss = { showWebSearchEnginePicker = false },
