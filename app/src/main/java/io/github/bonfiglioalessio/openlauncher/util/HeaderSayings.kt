@@ -28,6 +28,25 @@ fun localEpochDay(nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
     Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toEpochDay()
 
 /**
+ * Whether a single-line header saying fits to the right of the clock.
+ *
+ * All widths must be in the same unit (pixels). Returns false when the width is unbounded or
+ * invalid, so callers fall back to the full-width wrapped line instead of clipping. An exact
+ * fit stays beside the clock.
+ */
+fun headerSayingFitsBesideClock(
+    clockWidth: Int,
+    sayingWithSeparatorWidth: Int,
+    gapWidth: Int,
+    maxWidth: Int,
+): Boolean {
+    if (maxWidth <= 0) return false
+    if (clockWidth < 0 || sayingWithSeparatorWidth < 0 || gapWidth < 0) return false
+    val requiredWidth = clockWidth.toLong() + gapWidth.toLong() + sayingWithSeparatorWidth.toLong()
+    return requiredWidth <= maxWidth.toLong()
+}
+
+/**
  * Index of the saying to show, or -1 when there are none.
  *
  * [unlockAdvances] counts returns to Home (used by [HeaderSayingsCycle.ON_UNLOCK]);
