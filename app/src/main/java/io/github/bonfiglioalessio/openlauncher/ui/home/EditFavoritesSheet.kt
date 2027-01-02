@@ -560,6 +560,30 @@ fun EditFavoritesSheet(
                                         val resolvedPreviewApps = remember(rawFolderApps, allAppsByKey) {
                                             rawFolderApps.mapNotNull { allAppsByKey[it.appKey] }
                                         }
+                                        val resolvedPreviewShortcuts = remember(
+                                            rawFolderShortcuts,
+                                            shortcuts,
+                                            allAppsByKey,
+                                        ) {
+                                            val storedByKey = shortcuts.associateBy { it.shortcutKey }
+                                            rawFolderShortcuts.mapNotNull { membership ->
+                                                val owner = allAppsByKey[membership.appKey] ?: return@mapNotNull null
+                                                val row = storedByKey[membership.shortcutKey] ?: HomeShortcut(
+                                                    position = membership.position,
+                                                    packageName = membership.packageName,
+                                                    shortcutId = membership.shortcutId,
+                                                    label = "",
+                                                    userHandleString = membership.userSerial,
+                                                )
+                                                HomeEntry.Shortcut(
+                                                    position = membership.position,
+                                                    shortcut = row,
+                                                    app = owner,
+                                                    label = row.effectiveLabel(null),
+                                                    systemLabel = row.label,
+                                                )
+                                            }
+                                        }
                                         val totalFolderItems = rawFolderApps.size + rawFolderShortcuts.size
                                         val rowBackground = when {
                                             isDropTarget -> SheetInk.copy(alpha = 0.14f)
@@ -603,6 +627,7 @@ fun EditFavoritesSheet(
                                                 iconSize = 10.dp,
                                                 cornerRadius = 7.dp,
                                                 customIcon = entry.customIcon,
+                                                shortcuts = resolvedPreviewShortcuts,
                                             )
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column(

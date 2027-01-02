@@ -606,8 +606,15 @@ class HomeFolderRepository @Inject constructor(
             folderDao.deleteAllShortcutsInFolder(removedId)
             folderDao.deleteFolder(removedId)
         }
-        val remainingFolderShortcutKeys = folderDao.getAllFolderShortcutsOnce()
-            .mapTo(HashSet()) { it.shortcutKey }
+        val foldersBeforeWrite = folderDao.getAllFoldersOnce().associateBy { it.id }
+        val oldHomeFolderShortcutKeys = folderDao.getAllFolderShortcutsOnce()
+            .mapNotNullTo(HashSet()) { membership ->
+                if (foldersBeforeWrite[membership.folderId]?.isOnHome == true) {
+                    membership.shortcutKey
+                } else {
+                    null
+                }
+            }
 
             val newFavorites = ArrayList<FavoriteApp>(draft.entries.size)
             val seenFavKeys = HashSet<String>(draft.entries.size)
@@ -707,20 +714,55 @@ class HomeFolderRepository @Inject constructor(
                 }
             }
 
-            // Preserve drawer-only and folder-only shortcuts, and downgrade removed Home shortcuts
-            // when they still belong to the drawer or a folder.
+            // Read membership after the writes above. A pre-write snapshot misses a shortcut
+            // that was just dropped into a folder, and deleteAll() would unpin it.
+            val foldersAfterWrite = folderDao.getAllFoldersOnce().associateBy { it.id }
+            val membershipsAfterWrite = folderDao.getAllFolderShortcutsOnce()
+            val homeFolderShortcutKeys = HashSet<String>()
+            val anyFolderShortcutKeys = HashSet<String>(membershipsAfterWrite.size)
+            for (membership in membershipsAfterWrite) {
+                anyFolderShortcutKeys.add(membership.shortcutKey)
+                if (foldersAfterWrite[membership.folderId]?.isOnHome == true) {
+                    homeFolderShortcutKeys.add(membership.shortcutKey)
+                }
+            }
+            var restoredPosition = draft.entries.size
             for (existing in existingShortcuts) {
                 if (existing.appKey in privateKeys) continue
                 if (existing.shortcutKey in seenShortcutKeys) continue
-                val stillInFolder = existing.shortcutKey in remainingFolderShortcutKeys
-                when {
-                    existing.isInDrawer -> newShortcuts.add(
-                        existing.copy(placement = ShortcutPlacement.DRAWER.id, userHandleString = existing.userSerial)
+                val inHomeFolder = existing.shortcutKey in homeFolderShortcutKeys
+                val leftHomeFolder = existing.shortcutKey in oldHomeFolderShortcutKeys && !inHomeFolder
+                val kept = when {
+                    inHomeFolder -> existing.copy(
+                        placement = ShortcutPlacement.of(
+                            onHome = false,
+                            inDrawer = existing.isInDrawer,
+                        ).id,
+                        userHandleString = existing.userSerial,
                     )
-                    stillInFolder -> newShortcuts.add(
-                        existing.copy(placement = ShortcutPlacement.FOLDER_ONLY.id, userHandleString = existing.userSerial)
+                    leftHomeFolder -> {
+                        val restored = existing.copy(
+                            position = restoredPosition,
+                            placement = ShortcutPlacement.of(
+                                onHome = true,
+                                inDrawer = existing.isInDrawer,
+                            ).id,
+                            userHandleString = existing.userSerial,
+                        )
+                        restoredPosition += 1
+                        restored
+                    }
+                    existing.isInDrawer -> existing.copy(
+                        placement = ShortcutPlacement.DRAWER.id,
+                        userHandleString = existing.userSerial,
                     )
+                    existing.shortcutKey in anyFolderShortcutKeys -> existing.copy(
+                        placement = ShortcutPlacement.FOLDER_ONLY.id,
+                        userHandleString = existing.userSerial,
+                    )
+                    else -> null
                 }
+                if (kept != null) newShortcuts.add(kept)
             }
 
             favoriteDao.deleteAll()

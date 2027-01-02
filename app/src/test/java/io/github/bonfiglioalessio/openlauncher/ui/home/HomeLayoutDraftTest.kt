@@ -8,6 +8,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -159,6 +160,105 @@ class HomeLayoutDraftTest {
         )
         assertEquals(listOf("shortcut:com.browser|0|web-grok"), removed.entries.filterIsInstance<HomeEditEntry.Shortcut>().map { it.stableKey })
         assertEquals(emptyList<String>(), removed.shortcutsForFolder(7L).map { it.shortcutId })
+    }
+
+    @Test
+    fun `updateDraftFolder restores a shortcut that leaves its last Home folder and keeps its label`() {
+        val folder = HomeFolder(id = 5L, name = "Tools", position = 0)
+        val timer = HomeShortcut(
+            position = 1,
+            packageName = "com.tools",
+            shortcutId = "timer",
+            label = "Timer",
+            customLabel = "Kitchen timer",
+            placement = ShortcutPlacement.FOLDER_ONLY.id,
+        )
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(timer),
+            folderShortcutsByFolderId = mapOf(5L to listOf(FolderShortcut(5L, 0, "com.tools", "timer", "0"))),
+        )
+        assertEquals(listOf("folder:5"), draft.entries.map { it.stableKey })
+
+        val removed = draft.updateDraftFolder(
+            folderId = 5L,
+            name = "Tools",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = emptyList(),
+        )
+        val restored = removed.entries.filterIsInstance<HomeEditEntry.Shortcut>().single()
+        assertEquals("shortcut:com.tools|0|timer", restored.stableKey)
+        assertEquals("Timer", restored.shortcut.label)
+        assertEquals("Kitchen timer", restored.shortcut.customLabel)
+        assertTrue(restored.shortcut.isOnHome)
+        assertTrue(removed.shortcutsForFolder(5L).isEmpty())
+    }
+
+    @Test
+    fun `updateDraftFolder keeps a shortcut that is still inside another Home folder`() {
+        val tools = HomeFolder(id = 5L, name = "Tools", position = 0)
+        val more = HomeFolder(id = 6L, name = "More", position = 1)
+        val timer = HomeShortcut(
+            position = 2,
+            packageName = "com.tools",
+            shortcutId = "timer",
+            label = "Timer",
+            placement = ShortcutPlacement.FOLDER_ONLY.id,
+        )
+        val membership = { folderId: Long -> FolderShortcut(folderId, 0, "com.tools", "timer", "0") }
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(tools, more),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(timer),
+            folderShortcutsByFolderId = mapOf(5L to listOf(membership(5L)), 6L to listOf(membership(6L))),
+        )
+        val removed = draft.updateDraftFolder(
+            folderId = 5L,
+            name = "Tools",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = emptyList(),
+        )
+        assertEquals(listOf("folder:5", "folder:6"), removed.entries.map { it.stableKey })
+        assertTrue(removed.shortcutsForFolder(5L).isEmpty())
+        assertEquals(listOf("timer"), removed.shortcutsForFolder(6L).map { it.shortcutId })
+    }
+
+    @Test
+    fun `updateDraftFolder returns a shortcut when its folder leaves Home`() {
+        val folder = HomeFolder(id = 5L, name = "Tools", position = 0)
+        val timer = HomeShortcut(
+            position = 1,
+            packageName = "com.tools",
+            shortcutId = "timer",
+            label = "Timer",
+            placement = ShortcutPlacement.FOLDER_ONLY.id,
+        )
+        val membership = listOf(FolderShortcut(5L, 0, "com.tools", "timer", "0"))
+        val draft = HomeEditDraft.fromStored(
+            favorites = emptyList(),
+            folders = listOf(folder),
+            folderAppsByFolderId = emptyMap(),
+            shortcuts = listOf(timer),
+            folderShortcutsByFolderId = mapOf(5L to membership),
+        )
+        val moved = draft.updateDraftFolder(
+            folderId = 5L,
+            name = "Tools",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            placement = FolderPlacement.DRAWER,
+            shortcuts = membership,
+        )
+        val restored = moved.entries.filterIsInstance<HomeEditEntry.Shortcut>().single()
+        assertEquals("shortcut:com.tools|0|timer", restored.stableKey)
+        assertEquals("Timer", restored.shortcut.label)
+        assertTrue(restored.shortcut.isOnHome)
+        assertEquals(listOf("timer"), moved.shortcutsForFolder(5L).map { it.shortcutId })
     }
 
     @Test

@@ -12,6 +12,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.StoredHomeWidget
 import io.github.bonfiglioalessio.openlauncher.data.model.WidgetCarouselHeight
 import io.github.bonfiglioalessio.openlauncher.ui.home.HomeEditDraft
@@ -458,7 +459,7 @@ class HomeFolderRepositoryTest {
     @Test
     fun `saveHomeLayout persists a shortcut dragged onto a folder and removes its top-level copy`() = runTest {
         val chat = app("Chat", "com.chat")
-        val timer = shortcut("com.tools", "timer")
+        val timer = shortcut("com.tools", "timer").copy(customLabel = "Kitchen", customIcon = "outline:TIMER")
         assertTrue(repo.addHomeShortcut(timer))
         val folderId = repo.createFolder("Tools", listOf(chat), "Folder")
         repo.addHomeShortcut(shortcut("com.tools", "stopwatch"))
@@ -498,6 +499,75 @@ class HomeFolderRepositoryTest {
             listOf("stopwatch"),
             db.homeShortcutDao().getAllOnce().filter { it.isOnHome }.map { it.shortcutId },
         )
+        val storedTimer = db.homeShortcutDao().getAllOnce().single { it.shortcutId == "timer" }
+        assertEquals("timer", storedTimer.label)
+        assertEquals("Kitchen", storedTimer.customLabel)
+        assertEquals("outline:TIMER", storedTimer.customIcon)
+        assertEquals(ShortcutPlacement.FOLDER_ONLY, storedTimer.resolvedPlacement)
+    }
+
+    @Test
+    fun `saveHomeLayout returns a shortcut that left its last Home folder`() = runTest {
+        val timer = shortcut("com.tools", "timer").copy(customLabel = "Kitchen")
+        assertTrue(repo.addHomeShortcut(timer))
+        val folderId = repo.createFolder("Tools", emptyList(), "Folder")
+        repo.updateFolder(
+            folderId = folderId,
+            name = "Tools",
+            apps = emptyList(),
+            fallbackName = "Folder",
+            shortcuts = listOf(FolderShortcut(folderId, 0, timer.packageName, timer.shortcutId, timer.userSerial)),
+        )
+        assertFalse(db.homeShortcutDao().getAllOnce().single().isOnHome)
+
+        val draft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce().filter { it.isOnHome },
+            folderAppsByFolderId = folderDao.getAllFolderAppsOnce().groupBy { it.folderId },
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            folderShortcutsByFolderId = folderDao.getAllFolderShortcutsOnce().groupBy { it.folderId },
+        )
+        // The editor dropped the membership and did not put the shortcut back on the draft.
+        val hidden = draft.copy(
+            folderShortcuts = draft.folderShortcuts.orEmpty() + (folderId to emptyList()),
+        )
+        assertTrue(hidden.entries.none { it is HomeEditEntry.Shortcut })
+
+        repo.saveHomeLayout(hidden, "Folder")
+
+        assertTrue(folderDao.getShortcutsForFolder(folderId).isEmpty())
+        val stored = db.homeShortcutDao().getAllOnce().single()
+        assertEquals("timer", stored.shortcutId)
+        assertEquals("timer", stored.label)
+        assertEquals("Kitchen", stored.customLabel)
+        assertTrue(stored.isOnHome)
+        assertFalse(stored.isInDrawer)
+    }
+
+    @Test
+    fun `saveHomeLayout keeps a Home shortcut that only belongs to a drawer folder`() = runTest {
+        val timer = shortcut("com.tools", "timer")
+        assertTrue(repo.addHomeShortcut(timer))
+        val drawerId = repo.createFolder("Drawer", emptyList(), "Folder", placement = FolderPlacement.DRAWER)
+        repo.setFolderShortcuts(
+            drawerId,
+            listOf(FolderShortcut(drawerId, 0, timer.packageName, timer.shortcutId, timer.userSerial)),
+        )
+        assertTrue(db.homeShortcutDao().getAllOnce().single().isOnHome)
+
+        val draft = HomeEditDraft.fromStored(
+            favorites = favoriteDao.getAllFavoritesOnce(),
+            folders = folderDao.getAllFoldersOnce().filter { it.isOnHome },
+            folderAppsByFolderId = folderDao.getAllFolderAppsOnce().groupBy { it.folderId },
+            shortcuts = db.homeShortcutDao().getAllOnce(),
+            folderShortcutsByFolderId = folderDao.getAllFolderShortcutsOnce().groupBy { it.folderId },
+        )
+        repo.saveHomeLayout(draft, "Folder")
+
+        val stored = db.homeShortcutDao().getAllOnce().single()
+        assertEquals("timer", stored.shortcutId)
+        assertTrue(stored.isOnHome)
+        assertEquals(listOf("timer"), folderDao.getShortcutsForFolder(drawerId).map { it.shortcutId })
     }
 
     @Test

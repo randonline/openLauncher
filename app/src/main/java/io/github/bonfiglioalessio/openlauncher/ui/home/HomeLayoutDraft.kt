@@ -8,6 +8,7 @@ import io.github.bonfiglioalessio.openlauncher.data.model.FolderPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.FolderShortcut
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeFolder
 import io.github.bonfiglioalessio.openlauncher.data.model.HomeShortcut
+import io.github.bonfiglioalessio.openlauncher.data.model.ShortcutPlacement
 import io.github.bonfiglioalessio.openlauncher.data.model.normalizeFolderName
 import java.text.Collator
 
@@ -57,6 +58,8 @@ data class HomeEditDraft(
      * did not load memberships (legacy drafts), so saving leaves stored memberships untouched.
      */
     val folderShortcuts: Map<Long, List<FolderShortcut>>? = null,
+    /** Stored shortcut rows, including ones hidden inside a Home folder, so a removal can restore them. */
+    val knownShortcuts: List<HomeShortcut> = emptyList(),
 ) {
     fun moveEntry(from: Int, to: Int): HomeEditDraft {
         if (from !in entries.indices || to !in entries.indices || from == to) return this
@@ -202,6 +205,7 @@ data class HomeEditDraft(
     /**
      * Applies one folder edit. Folder metadata, plain apps and shortcut memberships all land in
      * this single draft update; [shortcuts] null keeps the memberships already in the draft.
+     * A shortcut that leaves its last Home folder is appended as a top-level Home row.
      */
     fun updateDraftFolder(
         folderId: Long,
@@ -233,6 +237,10 @@ data class HomeEditDraft(
         } else {
             emptySet()
         }
+        val homeFolderIdsBefore = entries
+            .filterIsInstance<HomeEditEntry.Folder>()
+            .filter { it.resolvedPlacement.isOnHome }
+            .mapTo(HashSet()) { it.id }
         val updatedEntries = entries.mapNotNull { entry ->
             when (entry) {
                 is HomeEditEntry.Folder -> if (entry.id == folderId) {
@@ -258,8 +266,44 @@ data class HomeEditDraft(
         } else {
             folderShortcuts
         }
+        val homeFolderIdsAfter = updatedEntries
+            .filterIsInstance<HomeEditEntry.Folder>()
+            .filter { it.resolvedPlacement.isOnHome }
+            .mapTo(HashSet()) { it.id }
+        val newHomeKeys = HashSet<String>()
+        updatedFolderShortcuts?.forEach { (id, items) ->
+            if (id !in homeFolderIdsAfter) return@forEach
+            for (item in items) newHomeKeys.add(item.shortcutKey)
+        }
+        val presentKeys = updatedEntries.mapNotNullTo(HashSet()) { entry ->
+            (entry as? HomeEditEntry.Shortcut)?.shortcut?.shortcutKey
+        }
+        val catalog = LinkedHashMap<String, HomeShortcut>()
+        for (row in knownShortcuts) catalog[row.shortcutKey] = row
+        for (entry in entries) {
+            if (entry is HomeEditEntry.Shortcut) catalog[entry.shortcut.shortcutKey] = entry.shortcut
+        }
+        val restored = ArrayList<HomeEditEntry>()
+        val seenReturned = HashSet<String>()
+        val previousMemberships = folderShortcuts
+            ?.asSequence()
+            ?.filter { (id, _) -> id in homeFolderIdsBefore }
+            ?.flatMap { (_, items) -> items.asSequence().sortedBy { it.position } }
+            ?: emptySequence()
+        for (membership in previousMemberships) {
+            val key = membership.shortcutKey
+            if (key in newHomeKeys || key in presentKeys || !seenReturned.add(key)) continue
+            val row = catalog[key] ?: continue
+            restored.add(
+                HomeEditEntry.Shortcut(
+                    row.copy(
+                        placement = ShortcutPlacement.of(onHome = true, inDrawer = row.isInDrawer).id,
+                    )
+                )
+            )
+        }
         return copy(
-            entries = updatedEntries,
+            entries = if (restored.isEmpty()) updatedEntries else updatedEntries + restored,
             folderApps = folderApps + (folderId to cleanApps),
             folderShortcuts = updatedFolderShortcuts,
         )
@@ -270,6 +314,7 @@ data class HomeEditDraft(
         if (folderIndex < 0) return this
         val contained = folderApps[folderId].orEmpty().sortedBy { it.position }
         val containedShortcuts = shortcutsForFolder(folderId)
+        val shortcutCatalog = knownShortcuts.associateBy { it.shortcutKey }
         val existingTopKeys = entries.mapNotNullTo(HashSet()) { entry ->
             when (entry) {
                 is HomeEditEntry.App -> entry.topLevelAppKey
@@ -295,14 +340,18 @@ data class HomeEditDraft(
             )
         }
         for (membership in containedShortcuts) {
-            val row = HomeShortcut(
+            if (!existingTopKeys.add(membership.shortcutKey)) continue
+            val stored = shortcutCatalog[membership.shortcutKey]
+            val row = (stored ?: HomeShortcut(
                 position = 0,
                 packageName = membership.packageName,
                 shortcutId = membership.shortcutId,
                 label = "",
                 userHandleString = membership.userSerial,
+            )).copy(
+                position = 0,
+                placement = ShortcutPlacement.of(onHome = true, inDrawer = stored?.isInDrawer == true).id,
             )
-            if (!existingTopKeys.add(membership.shortcutKey)) continue
             expandedEntries.add(HomeEditEntry.Shortcut(row))
         }
 
@@ -414,6 +463,7 @@ data class HomeEditDraft(
                 entries = indexed.map { it.second },
                 folderApps = folderAppsByFolderId,
                 folderShortcuts = normalizedFolderShortcuts,
+                knownShortcuts = uniqueShortcuts,
             )
         }
 
