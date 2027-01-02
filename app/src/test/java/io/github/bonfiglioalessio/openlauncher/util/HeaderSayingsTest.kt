@@ -3,6 +3,7 @@ package io.github.bonfiglioalessio.openlauncher.util
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,5 +112,85 @@ class HeaderSayingsTest {
         assertEquals(2, index(HeaderSayingsCycle.HOURLY, nowMs = 3_600_000L, taps = 1))
         assertEquals(0, index(HeaderSayingsCycle.DAILY, day = 11L, taps = 1))
         assertEquals(0, index(HeaderSayingsCycle.MANUAL, count = 1, taps = 9))
+    }
+
+    @Test
+    fun headerSayingStaysBesideClockWhenInlineFormFits() {
+        assertTrue(
+            headerSayingFitsBesideClock(
+                clockWidth = 300,
+                sayingWithSeparatorWidth = 400,
+                gapWidth = 24,
+                maxWidth = 1000,
+            ),
+        )
+        // An exact fit still stays inline.
+        assertTrue(
+            headerSayingFitsBesideClock(
+                clockWidth = 300,
+                sayingWithSeparatorWidth = 376,
+                gapWidth = 24,
+                maxWidth = 700,
+            ),
+        )
+    }
+
+    @Test
+    fun headerSayingMovesToOwnLineWhenItDoesNotFitBesideClock() {
+        assertFalse(
+            headerSayingFitsBesideClock(
+                clockWidth = 300,
+                sayingWithSeparatorWidth = 401,
+                gapWidth = 24,
+                maxWidth = 700,
+            ),
+        )
+        // Clock wider than the container always pushes the saying down.
+        assertFalse(
+            headerSayingFitsBesideClock(
+                clockWidth = 800,
+                sayingWithSeparatorWidth = 100,
+                gapWidth = 24,
+                maxWidth = 700,
+            ),
+        )
+        // Too narrow to hold even the clock and gap.
+        assertFalse(
+            headerSayingFitsBesideClock(
+                clockWidth = 200,
+                sayingWithSeparatorWidth = 200,
+                gapWidth = 24,
+                maxWidth = 300,
+            ),
+        )
+    }
+
+    @Test
+    fun headerSayingInvalidOrUnboundedWidthsUseOwnLine() {
+        assertFalse(headerSayingFitsBesideClock(0, 0, 0, 0))
+        assertFalse(headerSayingFitsBesideClock(300, 400, 24, 0))
+        assertFalse(headerSayingFitsBesideClock(-1, 400, 24, 1000))
+        assertFalse(headerSayingFitsBesideClock(300, -1, 24, 1000))
+        assertFalse(headerSayingFitsBesideClock(300, 400, -1, 1000))
+    }
+
+    @Test
+    fun headerSayingFitDoesNotOverflowIntRange() {
+        assertTrue(
+            headerSayingFitsBesideClock(
+                clockWidth = Int.MAX_VALUE / 3,
+                sayingWithSeparatorWidth = Int.MAX_VALUE / 3,
+                gapWidth = Int.MAX_VALUE / 3,
+                maxWidth = Int.MAX_VALUE,
+            ),
+        )
+        assertFalse(
+            headerSayingFitsBesideClock(
+                clockWidth = Int.MAX_VALUE / 2,
+                sayingWithSeparatorWidth = Int.MAX_VALUE / 2,
+                gapWidth = 10,
+                maxWidth = Int.MAX_VALUE,
+            ),
+        )
     }
 }

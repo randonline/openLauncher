@@ -63,6 +63,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -71,12 +72,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -106,6 +111,7 @@ import io.github.bonfiglioalessio.openlauncher.util.ClockFormat
 import io.github.bonfiglioalessio.openlauncher.util.ClockFontSpec
 import io.github.bonfiglioalessio.openlauncher.util.ClockStyle
 import io.github.bonfiglioalessio.openlauncher.util.HeaderSayingsCycle
+import io.github.bonfiglioalessio.openlauncher.util.headerSayingFitsBesideClock
 import io.github.bonfiglioalessio.openlauncher.util.localEpochDay
 import io.github.bonfiglioalessio.openlauncher.util.resolveHeaderSayingIndex
 import io.github.bonfiglioalessio.openlauncher.util.customAppFontVersion
@@ -273,31 +279,75 @@ fun ClockBatteryHeader(
     val activeWeather = remember(weather, currentTimeMs / 60_000L) {
         weather?.takeIf { isWeatherSnapshotFresh(it, maxOf(currentTimeMs, System.currentTimeMillis())) }
     }
+    val sayingIndex = if (headerSayings.isEmpty()) {
+        -1
+    } else {
+        resolveHeaderSayingIndex(
+            cycle = HeaderSayingsCycle.fromId(headerSayingsCycle),
+            sayingCount = headerSayings.size,
+            nowMs = currentTimeMs,
+            localEpochDay = localEpochDay(currentTimeMs),
+            unlockAdvances = unlockAdvances,
+            tapAdvances = tapAdvances,
+        )
+    }
+    val sayingText = headerSayings.getOrNull(sayingIndex)
 
     Column(modifier = modifier.fillMaxWidth()) {
-        ClockTimeText(
-            hours = hoursFormat.format(date),
-            minutes = minutesFormat.format(date),
-            fontSpec = fontSpec,
-            style = resolvedStyle,
-            clockFontPreset = clockFontPreset,
-            clockFontWeight = clockFontWeight,
-            clockFontCustomName = clockFontCustomName,
-            appFontPreset = appFontPreset,
-            appFontVersion = appFontVersion,
-            modifier = Modifier.combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClockClick,
-                onLongClickLabel = stringResource(R.string.settings_clock_title),
-                onLongClick = onClockLongClick?.let { callback ->
-                    {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        callback()
+        val clockContent: @Composable () -> Unit = {
+            ClockTimeText(
+                hours = hoursFormat.format(date),
+                minutes = minutesFormat.format(date),
+                fontSpec = fontSpec,
+                style = resolvedStyle,
+                clockFontPreset = clockFontPreset,
+                clockFontWeight = clockFontWeight,
+                clockFontCustomName = clockFontCustomName,
+                appFontPreset = appFontPreset,
+                appFontVersion = appFontVersion,
+                modifier = Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClockClick,
+                    onLongClickLabel = stringResource(R.string.settings_clock_title),
+                    onLongClick = onClockLongClick?.let { callback ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            callback()
+                        }
+                    },
+                ),
+            )
+        }
+        if (sayingText == null) {
+            clockContent()
+        } else {
+            val sayingInline = remember(sayingText, overlayTextColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
+                        append("  ·  ")
                     }
-                },
-            ),
-        )
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                        append(sayingText)
+                    }
+                }
+            }
+            val sayingOwnLine = remember(sayingText, overlayTextColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
+                        append(sayingText)
+                    }
+                }
+            }
+            ResponsiveClockHeader(
+                clockContent = clockContent,
+                sayingInline = sayingInline,
+                sayingOwnLine = sayingOwnLine,
+                textStyle = subtitleStyle,
+                textColor = overlayTextColor,
+                onSayingClick = { tapAdvances += 1 },
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -359,45 +409,6 @@ fun ClockBatteryHeader(
                         )
                         .padding(top = 4.dp, bottom = 4.dp, end = 4.dp),
                 )
-                val sayingIndex = if (headerSayings.isEmpty()) {
-                    -1
-                } else {
-                    resolveHeaderSayingIndex(
-                        cycle = HeaderSayingsCycle.fromId(headerSayingsCycle),
-                        sayingCount = headerSayings.size,
-                        nowMs = currentTimeMs,
-                        localEpochDay = localEpochDay(currentTimeMs),
-                        unlockAdvances = unlockAdvances,
-                        tapAdvances = tapAdvances,
-                    )
-                }
-                if (sayingIndex >= 0) {
-                    val sayingAnnotated = remember(headerSayings, sayingIndex, overlayTextColor) {
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.50f))) {
-                                append("  ·  ")
-                            }
-                            withStyle(SpanStyle(color = overlayTextColor.copy(alpha = 0.90f))) {
-                                append(headerSayings[sayingIndex])
-                            }
-                        }
-                    }
-                    Text(
-                        text = sayingAnnotated,
-                        style = subtitleStyle,
-                        color = overlayTextColor.copy(alpha = 0.94f),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { tapAdvances += 1 },
-                            ),
-                    )
-                }
                 if (visibleMetric != null) {
                     val displayText = metricValueText ?: "--"
                     val formattedMetricCopy = systemMetricCopy(visibleMetric, metricValueText)
@@ -535,6 +546,101 @@ fun ClockBatteryHeader(
                         softWrap = false,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Places the saying on the clock line to the right of the clock when it fits on one line, and
+ * otherwise moves it to its own full-width line below the clock so it wraps instead of clipping.
+ * RTL placement follows the layout direction via [placeRelative].
+ */
+@Composable
+private fun ResponsiveClockHeader(
+    clockContent: @Composable () -> Unit,
+    sayingInline: AnnotatedString,
+    sayingOwnLine: AnnotatedString,
+    textStyle: TextStyle,
+    textColor: Color,
+    onSayingClick: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val horizontalGapPx = with(density) { 12.dp.roundToPx() }
+    val verticalGapPx = with(density) { 4.dp.roundToPx() }
+    val inlineSayingWidthPx = remember(textMeasurer, sayingInline, textStyle) {
+        textMeasurer
+            .measure(
+                text = sayingInline,
+                style = textStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+            .size
+            .width
+    }
+    SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { constraints ->
+        val maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+        val clockPlaceables = subcompose("clock", clockContent)
+            .map { it.measure(Constraints(maxWidth = maxWidth)) }
+        val clockWidth = clockPlaceables.maxOfOrNull { it.width } ?: 0
+        val clockHeight = clockPlaceables.maxOfOrNull { it.height } ?: 0
+        val fitsBesideClock = headerSayingFitsBesideClock(
+            clockWidth = clockWidth,
+            sayingWithSeparatorWidth = inlineSayingWidthPx,
+            gapWidth = horizontalGapPx,
+            maxWidth = maxWidth,
+        )
+        if (fitsBesideClock) {
+            val remainingWidth = (maxWidth - clockWidth - horizontalGapPx).coerceAtLeast(0)
+            val sayingPlaceables = subcompose("saying_inline") {
+                Text(
+                    text = sayingInline,
+                    style = textStyle,
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onSayingClick,
+                    ),
+                )
+            }.map { it.measure(Constraints(maxWidth = remainingWidth)) }
+            val sayingHeight = sayingPlaceables.maxOfOrNull { it.height } ?: 0
+            val height = maxOf(clockHeight, sayingHeight)
+            layout(maxWidth, height) {
+                clockPlaceables.forEach { placeable ->
+                    placeable.placeRelative(0, (height - placeable.height) / 2)
+                }
+                sayingPlaceables.forEach { placeable ->
+                    placeable.placeRelative(
+                        x = clockWidth + horizontalGapPx,
+                        y = (height - placeable.height) / 2,
+                    )
+                }
+            }
+        } else {
+            val sayingPlaceables = subcompose("saying_own_line") {
+                Text(
+                    text = sayingOwnLine,
+                    style = textStyle,
+                    color = textColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onSayingClick,
+                        ),
+                )
+            }.map { it.measure(Constraints(minWidth = maxWidth, maxWidth = maxWidth)) }
+            val sayingHeight = sayingPlaceables.maxOfOrNull { it.height } ?: 0
+            val height = clockHeight + if (sayingHeight > 0) verticalGapPx + sayingHeight else 0
+            layout(maxWidth, height) {
+                clockPlaceables.forEach { it.placeRelative(0, 0) }
+                sayingPlaceables.forEach { it.placeRelative(0, clockHeight + verticalGapPx) }
             }
         }
     }
